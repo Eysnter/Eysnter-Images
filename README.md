@@ -47,7 +47,11 @@ docker run -d --name eysnter-images -p 127.0.0.1:8080:8080 -v eysnter-data:/app/
 
 ## Cloudflare Workers
 
-在 deploy/worker/wrangler.toml 中配置自己的资源。元数据使用 KV（img_url）或 D1（img_d1）二选一。新建 D1 时先执行 database/init.sql。使用 R2 时绑定存储桶 img_r2。在云端配置认证密钥，首次发布前限制外部访问。
+Workers Builds 使用仓库根目录 `/`，构建命令留空，部署命令填 `npx wrangler deploy`。根目录的 `wrangler.toml` 会自动生成路由并打包 `deploy/worker/index.js`。
+
+在根目录 `wrangler.toml` 中取消对应资源的注释并填写实际值。元数据使用 KV（img_url）或 D1（img_d1）二选一。新建 D1 时先执行 database/init.sql。使用 R2 时绑定存储桶 img_r2。预打包显示 `No bindings found` 时尚未配置资源，打包通过不代表上传可用。
+
+公开访问前，在 Worker 的运行时密钥中设置 `AUTH_CODE`、`BASIC_USER` 和 `BASIC_PASS`，替换默认上传密码并为管理端设置独立密码。不要将密码提交到仓库。
 
 - npm run build:worker 生成路由并执行本地 dry-run，不会发布。
 - npm run deploy:worker 实际发布后端。此配置不包含前端静态资源。

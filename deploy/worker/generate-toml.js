@@ -1,5 +1,5 @@
 /**
- * 根据环境变量生成 deploy/worker/wrangler.toml
+ * 根据环境变量生成 wrangler.toml
  * 用于 GitHub Actions 部署，从 Secrets/Variables 读取配置
  * 
  * 环境变量：
@@ -15,14 +15,18 @@ import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const outputPath = join(__dirname, 'wrangler.toml');
+const outputPath = join(__dirname, '../../wrangler.toml');
 
 const env = process.env;
 const name = env.WORKER_NAME || 'eysnter-images';
 
 let toml = `name = "${name}"
-main = "index.js"
+main = "deploy/worker/index.js"
 compatibility_date = "2024-08-21"
+keep_vars = true
+
+[build]
+command = "node deploy/worker/generate-routes.js"
 
 `;
 
@@ -73,12 +77,4 @@ if (env.WORKER_VARS) {
 writeFileSync(outputPath, toml, 'utf8');
 
 // 打印配置（隐藏敏感值）
-const safeToml = toml
-    .replace(/database_id = ".*"/g, 'database_id = "***"')
-    .replace(/(id = )".*"/g, '$1"***"')
-    .replace(/(TOKEN.*= )".*"/gi, '$1"***"')
-    .replace(/(KEY.*= )".*"/gi, '$1"***"')
-    .replace(/(SECRET.*= )".*"/gi, '$1"***"');
-
-console.log('Generated deploy/worker/wrangler.toml:');
-console.log(safeToml);
+console.log('Generated wrangler.toml');
