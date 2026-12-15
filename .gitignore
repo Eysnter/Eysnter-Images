@@ -1,0 +1,14 @@
+node_modules/
+frontend-dist/
+dist/
+.wrangler/
+data/
+.env*
+.dev.vars*
+*.sqlite*
+*.log
+*.pem
+*.key
+.vscode/
+.DS_Store
+coverage/

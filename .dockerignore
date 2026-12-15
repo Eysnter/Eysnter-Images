@@ -1,0 +1,16 @@
+node_modules
+npm-debug.log
+Dockerfile
+.dockerignore
+.git
+.gitignore
+.github
+data
+readme
+deploy/worker
+*.md
+
+frontend/node_modules
+.env*
+.dev.vars*
+.wrangler
