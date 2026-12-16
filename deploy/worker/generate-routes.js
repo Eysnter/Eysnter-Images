@@ -280,6 +280,12 @@ async function executeChain(middlewares, handler, context) {
 
 // ==================== Worker 入口 ====================
 
+// Vue history routes also need the app shell on direct visits and refreshes.
+const galleryPages = new Set([
+    '/', '/favorites', '/add', '/login', '/dashboard', '/customerConfig',
+    '/systemConfig', '/adminLogin', '/blockimg', '/whiteliston', '/browse'
+]);
+
 export default {
     async fetch(request, env, ctx) {
         const url = new URL(request.url);
@@ -288,7 +294,11 @@ export default {
         const matched = matchRoute(pathname);
 
         if (!matched) {
-            if (env.ASSETS) {
+            if (env.ASSETS && (request.method === 'GET' || request.method === 'HEAD')) {
+                const page = pathname.endsWith('/') && pathname !== '/' ? pathname.slice(0, -1) : pathname;
+                if (galleryPages.has(page) || page.startsWith('/browse/')) {
+                    return env.ASSETS.fetch(new Request(new URL('/', url), request));
+                }
                 return env.ASSETS.fetch(request);
             }
             return new Response('Not Found', { status: 404 });

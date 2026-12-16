@@ -1,6 +1,6 @@
 # Eysnter Images
 
-个人图床与摄影相册的后端服务。提供登录、文件上传与读取、文件夹管理、收藏、首页展示范围和 RSS 接口。此仓库只包含后端，前端可独立构建并通过同域反向代理接入。
+个人图床与摄影相册，支持图片上传、文件夹管理、收藏、首页展示范围设置和 RSS。仓库包含后端和编译后的 Vue 前端，Cloudflare Workers、Node.js 和 Docker 均可在同一域名下提供页面和 API。
 
 ## 本地运行
 
@@ -23,9 +23,11 @@ npm start
 | HOST、PORT | Node 服务监听地址与端口 |
 | DATA_DIR | 本地数据目录，默认 data |
 
-## 前端接入
+## 页面与接口
 
-推荐同域部署。将 /api/、/upload、/file/、/dav/ 和 /random 转发到后端，保留请求路径和 Cookie。上传页面可使用 /add，避免与 POST /upload 冲突。Node 模式也可以将单独构建的前端放入根目录 frontend-dist 后重启。
+访问 `/` 打开相册，`/favorites` 查看收藏，`/add` 进入上传页，`/dashboard` 进入管理后台。上传与管理页面需要登录。前端通过同域请求访问 API。
+
+前端源码独立维护。更新界面时，在前端项目执行 `npm ci` 和 `npm run build`，用新的构建结果整体替换本仓库的 `frontend-dist/`，连同删除的旧资源一起提交。保留 `index.html` 和各资源子目录，排除源码映射和预压缩副本。
 
 | 接口 | 用途 |
 | --- | --- |
@@ -47,14 +49,14 @@ docker run -d --name eysnter-images -p 127.0.0.1:8080:8080 -v eysnter-data:/app/
 
 ## Cloudflare Workers
 
-Workers Builds 使用仓库根目录 `/`，构建命令留空，部署命令填 `npx wrangler deploy`。根目录的 `wrangler.toml` 会自动生成路由并打包 `deploy/worker/index.js`。
+Workers Builds 使用仓库根目录 `/`，构建命令留空，部署命令填 `npx wrangler deploy`。根目录的 `wrangler.toml` 会自动生成路由，打包 `deploy/worker/index.js`，并通过 `ASSETS` 提供 `frontend-dist/` 下的网页。
 
-在根目录 `wrangler.toml` 中取消对应资源的注释并填写实际值。元数据使用 KV（img_url）或 D1（img_d1）二选一。新建 D1 时先执行 database/init.sql。使用 R2 时绑定存储桶 img_r2。预打包显示 `No bindings found` 时尚未配置资源，打包通过不代表上传可用。
+在根目录 `wrangler.toml` 中取消对应资源的注释并填写实际值。元数据使用 KV（img_url）或 D1（img_d1）二选一。新建 D1 时先执行 database/init.sql。使用 R2 时绑定存储桶 img_r2。若预打包只显示 `ASSETS`，仍需配置数据库和上传渠道。
 
 公开访问前，在 Worker 的运行时密钥中设置 `AUTH_CODE`、`BASIC_USER` 和 `BASIC_PASS`，替换默认上传密码并为管理端设置独立密码。不要将密码提交到仓库。
 
 - npm run build:worker 生成路由并执行本地 dry-run，不会发布。
-- npm run deploy:worker 实际发布后端。此配置不包含前端静态资源。
+- npm run deploy:worker 发布网页和后端接口。
 
 ## 许可
 

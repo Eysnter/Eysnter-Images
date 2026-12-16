@@ -16,6 +16,9 @@ keep_vars = true
 [build]
 command = "node deploy/worker/generate-routes.js"
 
+[assets]
+directory = "./frontend-dist"
+binding = "ASSETS"
 
 [vars]
 # TG_BOT_TOKEN = ""

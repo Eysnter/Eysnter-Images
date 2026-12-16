@@ -25,6 +25,31 @@ function fixture(config = {}) {
   };
 }
 
+test('Gallery pages load the compiled app without masking API or asset errors', async () => {
+  const html = readFileSync(new URL('../frontend-dist/index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="app"/);
+  for (const [, path] of html.matchAll(/(?:src|href)="(\/[^"]+)"/g)) {
+    assert.ok(readFileSync(new URL('../frontend-dist' + path, import.meta.url)).length, path);
+  }
+  const call = fixture({
+    ASSETS: {
+      fetch(request) {
+        const path = new URL(request.url).pathname;
+        return path === '/' ? new Response(html) : new Response(null, { status: 404 });
+      }
+    }
+  });
+  for (const page of ['/', '/add', '/dashboard/', '/favorites', '/browse/a/b', '/login?next=/add']) {
+    assert.equal(await (await call(page)).text(), html, page);
+  }
+  assert.equal((await call('/api/missing')).status, 404);
+  assert.equal((await call('/js/missing.js')).status, 404);
+  assert.equal((await call('/upload', {})).status, 401);
+  const config = await call('/api/userConfig');
+  assert.match(config.headers.get('content-type'), /application\/json/);
+  assert.equal(typeof await config.json(), 'object');
+});
+
 test('Worker routes protect uploads and initialize a new gallery', async () => {
   const call = fixture();
   assert.equal((await call('/upload', {})).status, 401);

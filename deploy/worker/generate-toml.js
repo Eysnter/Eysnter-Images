@@ -28,6 +28,10 @@ keep_vars = true
 [build]
 command = "node deploy/worker/generate-routes.js"
 
+[assets]
+directory = "./frontend-dist"
+binding = "ASSETS"
+
 `;
 
 // D1 数据库
