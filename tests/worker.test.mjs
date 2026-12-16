@@ -12,11 +12,11 @@ function fixture(config = {}) {
   const pending = [];
   const ctx = { waitUntil(p) { pending.push(p); } };
   let cookie = '';
-  return async (path, body) => {
+  return async (path, body, method) => {
     const request = new Request('https://gallery.test' + path, {
-      headers: { cookie, 'content-type': 'application/json' },
-      method: body ? 'POST' : 'GET',
-      body: body && JSON.stringify(body)
+      headers: body instanceof FormData ? {cookie} : { cookie, 'content-type': 'application/json' },
+      method: method || (body ? 'POST' : 'GET'),
+      body: body instanceof FormData ? body : body && JSON.stringify(body)
     });
     const response = await worker.fetch(request, env, ctx);
     await Promise.all(pending.splice(0));
@@ -66,4 +66,138 @@ test('Explicit upload password overrides the initial password and stays separate
   assert.equal((await call('/api/auth/login',{authCode:'admin'})).status,401);
   assert.equal((await call('/api/auth/login',{authCode:'test-only'})).status,200);
   assert.equal((await call('/api/manage/gallery')).status,401);
+});
+
+test('Default image names, collisions, editable links and favorites', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({}));
+  const objects = new Map();
+  const call = fixture({ img_r2: {
+    put: async (key, body) => objects.set(key, {body}),
+    get: async key => objects.get(key),
+    delete: async key => objects.delete(key)
+  }});
+  await call('/api/auth/login', {authCode:'admin'});
+  async function upload(name) {
+    const body = new FormData();
+    body.set('file', new File(['test'], name, {type:'image/png'}));
+    const result = await call('/upload?uploadChannel=cfr2&autoRetry=false&uploadFolder=album', body);
+    const raw = await result.text();
+    assert.equal(result.status, 200, raw);
+    return JSON.parse(raw)[0].src;
+  }
+  assert.equal(await upload('DSC_001.png'), '/file/album/00001.png');
+  assert.equal(await upload('初音4K.png'), '/file/album/初音4K.png');
+  assert.equal(await upload('初音4K.png'), '/file/album/初音4K_2.png');
+  assert.equal(await upload('�%ab.png'), '/file/album/00002.png');
+  assert.equal((await call('/api/manage/gallery', {action:'favorite', name:'album/00001.png', favorite:true})).status,200);
+  const edit = FileName => call('/api/manage/metadata/album/00001.png',{FileName},'PATCH');
+  assert.equal((await edit('初音4K.png')).status,409);
+  assert.ok(objects.has('album/00001.png'));
+  const renamed = await edit('白露');
+  const data = await renamed.json();
+  assert.equal(renamed.status, 200, data.message);
+  assert.equal(data.newFileId,'album/白露.png');
+  assert.equal(data.metadata.FileName,'白露.png');
+  assert.ok(objects.has('album/白露.png'));
+  assert.ok(!objects.has('album/00001.png'));
+  const {files} = await (await call('/api/manage/gallery')).json();
+  assert.ok(files.find(f => f.name === 'album/白露.png')?.favorite);
+});
+
+test('Concurrent name allocation is persistent and works across directories', async () => {
+  const {buildUniqueFileId} = await import('../functions/upload/uploadTools.js');
+  const db = new SqliteD1(':memory:');
+  db.exec(readFileSync(new URL('../database/init.sql', import.meta.url), 'utf8'));
+  const next = (i,name='camera.jpg') => buildUniqueFileId({env:{img_d1:db}, url:new URL('https://test/?uploadFolder='+i)},name,'image/jpeg');
+  const ids = await Promise.all(Array.from({length:12},(_, i) => next(i)));
+  assert.equal(new Set(ids.map(id=>id.split('/')[1])).size,12);
+  assert.equal(await next(9), '9/00013.jpg');
+  assert.deepEqual((await Promise.all([next(1,'海.jpg'),next(1,'海.jpg')])).sort(), ['1/海.jpg','1/海_2.jpg']);
+});
+
+test('Provider object prefixes, virtual-host links and CDN suffix survive rename', async () => {
+  const {updateObjectLinks} = await import('../functions/utils/storage/s3Keys.js');
+  const meta={S3Endpoint:'https://cos.ap-guangzhou.myqcloud.com',S3BucketName:'sample-123'};
+  updateObjectLinks(meta,'01.jpg',{storagePath:'blog/',cdnDomain:'https://cdn.example/',urlSuffix:'?imageMogr2/thumbnail/180x'});
+  updateObjectLinks(meta,'海.jpg');
+  assert.equal(meta.S3FileKey,'blog/海.jpg');
+  assert.equal(meta.S3CdnFileUrl,'https://cdn.example/blog/%E6%B5%B7.jpg?imageMogr2/thumbnail/180x');
+  assert.match(meta.S3Location,/^https:\/\/sample-123\.cos\.ap-guangzhou\.myqcloud\.com\/blog\//);
+});
+
+test('S3-compatible provider saves an object under the configured prefix and aborts on copy error', async t => {
+  const {S3Client} = await import('@aws-sdk/client-s3');
+  const calls = [];
+  let fail = true;
+  t.mock.method(globalThis, 'fetch', async () => Response.json({}));
+  t.mock.method(S3Client.prototype, 'send', async command => {
+    calls.push([command.constructor.name,command.input.Key]);
+    if (command.constructor.name === 'CopyObjectCommand' && fail) throw new Error('copy refused');
+    return {};
+  });
+  const call = fixture();
+  await call('/api/auth/login', {authCode:'admin'});
+  const channel = {
+    provider:'oss', name:'oss-test', enabled:true, type:'s3',
+    region:'cn-beijing', endpoint:'https://s3.oss-cn-beijing.aliyuncs.com',
+    bucketName:'sample', accessKeyId:'test', secretAccessKey:'test',
+    storagePath:'blog/', cdnDomain:'https://cdn.example', urlSuffix:'?x-oss-process=test'
+  };
+  await call('/api/manage/sysConfig/upload', {s3:{channels:[channel],loadBalance:{enabled:false}}});
+  const body = new FormData();
+  body.set('file',new File(['test'],'test.png',{type:'image/png'}));
+  const result = await call('/upload?uploadChannel=s3&autoRetry=false',body);
+  assert.equal(result.status,200,await result.text());
+  const rename = () => call('/api/manage/rename/00001.png',{newFileId:'春天.png'});
+  assert.equal((await rename()).status,500);
+  assert.deepEqual(calls,[['PutObjectCommand','blog/00001.png'],['CopyObjectCommand','blog/春天.png']]);
+  fail = false;
+  const data = await (await rename()).json();
+  assert.equal(data.newFileId, '春天.png');
+  assert.equal(data.metadata.S3CdnFileUrl, 'https://cdn.example/blog/%E6%98%A5%E5%A4%A9.png?x-oss-process=test');
+  assert.deepEqual(calls.at(-1),['DeleteObjectCommand','blog/00001.png']);
+});
+
+test('Folder covers are opt-in, admin-only, persistent and independent of home visibility', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({}));
+  const call = fixture({img_r2:{put:async () => {}}});
+  const preview = (path,enabled) => call('/api/manage/folders',{action:'preview',path,enabled});
+  const list = async () => (await call('/api/manage/list')).json();
+  assert.equal((await preview('相册',true)).status,401);
+  await call('/api/auth/login',{authCode:'admin'});
+  assert.equal((await preview('不存在',true)).status,404);
+  assert.equal((await preview('相册','false')).status,400);
+  await call('/api/manage/folders',{parent:'',name:'相册'});
+  assert.deepEqual((await list()).folderPreviews,{});
+  assert.equal((await (await preview('相册',true)).json()).cover,null);
+  for (const folder of ['相册','相册/子目录','相册副本']) {
+    const body = new FormData();
+    body.set('file',new File(['test'],'星空.png',{type:'image/png'}));
+    const upload = await call('/upload?uploadChannel=cfr2&autoRetry=false&uploadFolder='+encodeURIComponent(folder),body);
+    assert.equal(upload.status,200,await upload.text());
+  }
+  assert.deepEqual((await list()).folderPreviews, {相册:'相册/星空.png'});
+  assert.equal((await preview('相册',false)).status,200);
+  assert.deepEqual((await list()).folderPreviews,{});
+  const publish = hiddenFolders => call('/api/manage/gallery',{action:'publish',mode:'all',hiddenFolders});
+  const home = async () => (await call('/api/public/gallery')).json();
+  assert.equal((await publish([])).status,200);
+  assert.equal((await home()).totalCount,3);
+  await preview('相册',true);
+  assert.equal((await home()).totalCount,3);
+  assert.equal((await publish(['相册'])).status,200);
+  const result = await home();
+  assert.deepEqual(result.files.map(file=>file.name),['相册副本/星空.png']);
+  assert.equal(result.folderPreviews,undefined);
+  assert.deepEqual((await list()).folderPreviews,{相册:'相册/星空.png'});
+});
+
+test('Choose the latest eligible direct image regardless of sort order',async () => {
+  const {folderCovers} = await import('../functions/utils/folderRegistry.js');
+  const files = ['a.jpg','c.jpg','b.jpg','nested/d.jpg','e.mp4','f.jpg','g.jpg'].map((name,i)=>({
+    id:'p/dir/'+name,metadata:{TimeStamp:[1,3,2,4,5,6,7][i]}
+  }));
+  files[5].metadata.ListType='Block';
+  files[6].metadata.ExpiresAt=1;
+  assert.deepEqual(folderCovers(files,['p/dir','p/empty','p/dir/nested'],'p/'),{'p/dir':'p/dir/c.jpg','p/empty':null});
 });

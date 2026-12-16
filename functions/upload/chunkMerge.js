@@ -1,3 +1,5 @@
+import { updateObjectLinks } from '../utils/storage/s3Keys.js';
+import { autoImage } from './uploadTools.js';
 /* ========== 分块合并处理 ========== */
 import { createResponse, getUploadIp, getIPAddress, selectConsistentChannel, buildUniqueFileId, endUpload, sanitizeUploadFolder } from './uploadTools';
 import { retryFailedChunks, cleanupFailedMultipartUploads, checkChunkUploadStatuses, cleanupChunkData, cleanupUploadSession } from './chunkUpload';
@@ -265,6 +267,7 @@ async function mergeR2ChunksInfo(context, uploadId, completedChunks, metadata) {
 
         // 使用multipart info中的finalFileId更新metadata
         const finalFileId = multipartInfo.key;
+        if (autoImage(url, metadata.FileName, metadata.FileType)) metadata.FileName = finalFileId.split('/').pop();
         metadata.Channel = "CloudflareR2";
         // 从 R2 设置中获取渠道名称（优先使用指定的渠道名称）
         const r2Settings = context.uploadConfig.cfr2;
@@ -372,25 +375,20 @@ async function mergeS3ChunksInfo(context, uploadId, completedChunks, metadata) {
         const totalSize = completedChunks.reduce((sum, chunk) => sum + chunk.uploadResult.size, 0);
 
         // 使用multipart info中的finalFileId更新metadata
-        const finalFileId = multipartInfo.key;
+        const finalFileId = multipartInfo.logicalId || multipartInfo.key;
+        if (autoImage(url, metadata.FileName, metadata.FileType)) metadata.FileName = finalFileId.split('/').pop();
         metadata.Channel = "S3";
         metadata.ChannelName = s3Channel.name;
         metadata.FileSize = (totalSize / 1024 / 1024).toFixed(2);
         metadata.FileSizeBytes = totalSize;
 
-        const s3ServerDomain = endpoint.replace(/https?:\/\//, "");
-        if (pathStyle) {
-            metadata.S3Location = `https://${s3ServerDomain}/${bucketName}/${finalFileId}`;
-        } else {
-            metadata.S3Location = `https://${bucketName}.${s3ServerDomain}/${finalFileId}`;
-        }
         metadata.S3Endpoint = endpoint;
         metadata.S3PathStyle = pathStyle;
         metadata.S3AccessKeyId = accessKeyId;
         metadata.S3SecretAccessKey = secretAccessKey;
         metadata.S3Region = region || "auto";
         metadata.S3BucketName = bucketName;
-        metadata.S3FileKey = finalFileId;
+        updateObjectLinks(metadata, finalFileId, s3Channel);
 
         // 清理multipart info
         await db.delete(multipartKey);
@@ -459,6 +457,7 @@ async function mergeTelegramChunksInfo(context, uploadId, completedChunks, metad
 
         // 生成 finalFileId
         const finalFileId = await buildUniqueFileId(context, metadata.FileName, metadata.FileType);
+        if (autoImage(url, metadata.FileName, metadata.FileType)) metadata.FileName = finalFileId.split('/').pop();
 
         // 更新metadata
         metadata.Channel = "TelegramNew";
@@ -539,6 +538,7 @@ async function mergeDiscordChunksInfo(context, uploadId, completedChunks, metada
 
         // 生成 finalFileId
         const finalFileId = await buildUniqueFileId(context, metadata.FileName, metadata.FileType);
+        if (autoImage(url, metadata.FileName, metadata.FileType)) metadata.FileName = finalFileId.split('/').pop();
 
         // 更新metadata
         metadata.Channel = "Discord";

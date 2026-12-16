@@ -101,7 +101,7 @@ export async function onRequestPost(context) {
 
         // 构建 metadata
         const metadata = {
-            FileName: fileName || fullId,
+            FileName: /^image\//.test(fileType) && /^\d{5,}\./.test(fullId.split('/').pop()) ? fullId.split('/').pop() : fileName || fullId,
             FileType: fileType || '',
             Channel: "HuggingFace",
             ChannelName: hfChannel.name || "HuggingFace_env",

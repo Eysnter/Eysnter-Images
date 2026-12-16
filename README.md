@@ -51,7 +51,7 @@ docker run -d --name eysnter-images -p 127.0.0.1:8080:8080 -v eysnter-data:/app/
 
 Workers Builds 使用仓库根目录 `/`，构建命令留空，部署命令填 `npx wrangler deploy`。根目录的 `wrangler.toml` 会自动生成路由，打包 `deploy/worker/index.js`，并通过 `ASSETS` 提供 `frontend-dist/` 下的网页。
 
-在根目录 `wrangler.toml` 中取消对应资源的注释并填写实际值。元数据使用 KV（img_url）或 D1（img_d1）二选一。新建 D1 时先执行 database/init.sql。使用 R2 时绑定存储桶 img_r2。若预打包只显示 `ASSETS`，仍需配置数据库和上传渠道。
+在根目录 `wrangler.toml` 中取消对应资源的注释并填写实际值。元数据使用 KV（img_url）或 D1（img_d1）二选一。新建 D1 时先执行 database/init.sql。使用 R2 时绑定存储桶 img_r2。预打包应列出 `ASSETS` 和 `IMAGE_SEQUENCE`。两者都不代替数据库和上传渠道。
 
 公开访问前，在 Worker 的运行时密钥中设置 `AUTH_CODE`、`BASIC_USER` 和 `BASIC_PASS`，替换默认上传密码并为管理端设置独立密码。不要将密码提交到仓库。
 
@@ -61,3 +61,22 @@ Workers Builds 使用仓库根目录 `/`，构建命令留空，部署命令填 
 ## 许可
 
 基于 CloudFlare-ImgBed 改造，保留上游 [MIT 许可证与版权声明](LICENSE)。
+
+## 图片命名与管理
+
+默认命名会保留含汉字的图片名（含中英混排），清理路径中的特殊字符。同一目录重名时添加 `_2`、`_3`。其他图片和含常见乱码标记的图片从 `00001` 开始全站递增，超过五位后自然扩展。序号按请求分配，失败或删除的编号不回收。非图片以及主动选择原名、时间戳或短链的上传仍按所选规则处理。
+
+Node.js 与 D1 使用数据库计数。Workers KV 部署通过 `wrangler.toml` 中的 `IMAGE_SEQUENCE` 和对应迁移串行分配序号，请保留绑定和迁移。已有文件不会批量修改。在文件详情中编辑文件名并保存会更新图床路径和收藏，旧链接会失效。对象存储改名需要读取、复制和删除权限。
+
+## 文件夹预览
+
+- 在管理端的卡片或列表中，点击文件夹旁的「预览」开关。默认关闭。开启后用当前目录中最新的可用图片做封面，不取子目录图片。空目录和加载失败时显示文件夹图标。开关保存在服务端，多个设备共用。
+- 在「首页展示」展开「不在首页预览的文件夹」，勾选目录并保存。排除规则适用于全部、指定目录和收藏模式，包含子目录，同时影响 RSS。排除目录不影响后台封面、独立公开浏览和已分享的文件直链。
+
+## 接入对象存储
+
+在「设置 → 上传设置」选择「腾讯云 COS」或「阿里云 OSS」，填写授权凭据、存储桶和地域。两个入口使用 S3 兼容接口。在上传页选择 S3 和对应渠道名。建议使用独立子账号并仅授权目标桶，切勿把凭据提交到仓库。
+
+- [腾讯云 COS](https://cloud.tencent.com/document/product/436/41284) 使用 SecretId、SecretKey、完整桶名和地域，例如 `ap-guangzhou`。桶名不含 APPID 时另填 AppID。
+- [阿里云 OSS](https://help.aliyun.com/zh/oss/developer-reference/use-aws-sdks-to-access-oss) 使用 AccessKey ID、AccessKey Secret、桶名和地域，例如 `cn-hangzhou`。填入 `oss-cn-hangzhou` 也会自动转换。
+- 存储路径只作为桶内对象前缀。自定义域名用于生成可公开读取的外链，网址后缀以 `?` 开头。私有桶可留空自定义域名，通过图床链接访问。

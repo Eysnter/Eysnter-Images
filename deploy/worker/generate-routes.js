@@ -209,6 +209,7 @@ const output = `/**
 // ==================== 自动生成的导入 ====================
 
 ${imports}
+export { ImageSequence } from '../../functions/utils/imageSequence.js';
 
 // ==================== 自动生成的路由表 ====================
 

@@ -1,4 +1,4 @@
-import { readFolders, mergeChildren } from '../../utils/folderRegistry.js';
+import { readFolders, mergeChildren, readPreviews, folderCovers } from '../../utils/folderRegistry.js';
 import {
     readIndex, mergeOperationsToIndex, deleteAllOperations, rebuildIndex,
     getIndexInfo, getIndexStorageStats
@@ -141,7 +141,10 @@ export async function onRequest(context) {
 
         // 普通查询：返回数据
         const unfiltered = ![recursive, search, channel, listType, accessStatus, label, fileType, channelName, includeTags, excludeTags].some(Boolean);
-        const extra = unfiltered ? await readFolders(context.env) : [];
+        const [extra, previewFolders] = await Promise.all([
+            unfiltered ? readFolders(context.env) : [],
+            recursive ? [] : readPreviews(context.env)
+        ]);
         const result = await readIndex(context, {
             search,
             directory: dir,
@@ -156,16 +159,18 @@ export async function onRequest(context) {
             includeTags: includeTagsArray,
             excludeTags: excludeTagsArray,
             includeSubdirFiles: recursive,
+            previewFolders,
         });
 
         // 索引读取失败，直接从 KV 中获取所有文件记录
         if (!result.success) {
-            const dbRecords = await getAllFileRecords(context.env, dir);
+            const dbRecords = await getAllFileRecords(context.env, dir, previewFolders);
             if (extra.length) mergeChildren(dbRecords, extra, dir);
 
             return new Response(JSON.stringify({
                 files: dbRecords.files,
                 directories: dbRecords.directories,
+                folderPreviews: dbRecords.folderPreviews,
                 totalCount: dbRecords.totalCount,
                 directFileCount: dbRecords.directFileCount,
                 directFolderCount: dbRecords.directFolderCount,
@@ -187,6 +192,7 @@ export async function onRequest(context) {
         return new Response(JSON.stringify({
             files: compatibleFiles,
             directories: result.directories,
+            folderPreviews: result.folderPreviews,
             totalCount: result.totalCount,
             directFileCount: result.directFileCount,
             directFolderCount: result.directFolderCount,
@@ -209,7 +215,7 @@ export async function onRequest(context) {
     }
 }
 
-async function getAllFileRecords(env, dir) {
+async function getAllFileRecords(env, dir, previewFolders) {
     const allRecords = [];
     let cursor = null;
 
@@ -266,6 +272,7 @@ async function getAllFileRecords(env, dir) {
 
         return {
             files: filteredRecords,
+            folderPreviews: folderCovers(allRecords, previewFolders, dir),
             directories: Array.from(directories),
             totalCount: allRecords.length,
             directFileCount: filteredRecords.length,

@@ -32,6 +32,7 @@ export async function purgeCFCache(env, cdnUrl) {
 
 export async function purgeRandomFileListCache(origin, ...dirs) {
     try {
+        if (!globalThis.caches?.default) return;
         const cache = caches.default;
         // cache.delete有bug，通过写入一个max-age=0的response来清除缓存
         const nullResponse = new Response(null, {
@@ -48,6 +49,7 @@ export async function purgeRandomFileListCache(origin, ...dirs) {
 
 export async function purgePublicFileListCache(origin, ...dirs) {
     try {
+        if (!globalThis.caches?.default) return;
         const cache = caches.default;
         // cache.delete有bug，通过写入一个max-age=0的response来清除缓存
         const nullResponse = new Response(null, {

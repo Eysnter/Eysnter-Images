@@ -28,6 +28,15 @@ keep_vars = true
 [build]
 command = "node deploy/worker/generate-routes.js"
 
+
+[[durable_objects.bindings]]
+name = "IMAGE_SEQUENCE"
+class_name = "ImageSequence"
+
+[[migrations]]
+tag = "image-sequence-v1"
+new_sqlite_classes = ["ImageSequence"]
+
 [assets]
 directory = "./frontend-dist"
 binding = "ASSETS"

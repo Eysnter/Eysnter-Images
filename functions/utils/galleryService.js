@@ -48,6 +48,15 @@ export function folders(files) {
   return [...paths].sort();
 }
 export function publish(files, { config, favorites }) {
+  if (config.hiddenFolders?.length) {
+    const hidden = new Set(config.hiddenFolders);
+    files = files.filter(({ name }) => {
+      for (let i = name.indexOf('/'); i !== -1; i = name.indexOf('/', i + 1)) {
+        if (hidden.has(name.slice(0, i))) return false;
+      }
+      return true;
+    });
+  }
   switch (config.mode) {
     case 'all':
       return files;
@@ -85,7 +94,10 @@ export async function manage(context) {
   if (body.action !== 'publish' || !['all', 'folder', 'favorites', 'off'].includes(body.mode))
     return reply({}, 400);
   if (body.mode === 'folder' && !dirs.includes(body.folder)) return reply({}, 400);
-  const config = { mode: body.mode, folder: body.mode === 'folder' ? body.folder : '' };
+  const hidden = body.hiddenFolders ?? current.config.hiddenFolders ?? [];
+  const known = new Set([...dirs, ...(current.config.hiddenFolders || [])]);
+  if (!Array.isArray(hidden) || hidden.some(path => !known.has(path))) return reply({}, 400);
+  const config = { mode: body.mode, folder: body.mode === 'folder' ? body.folder : '', hiddenFolders: [...new Set(hidden)] };
   await db.put(settingsKey, JSON.stringify(config));
   return reply({ config });
 }

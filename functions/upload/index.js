@@ -1,3 +1,5 @@
+import { objectKey, updateObjectLinks } from '../utils/storage/s3Keys.js';
+import { autoImage } from './uploadTools.js';
 import { userAuthCheck, UnauthorizedResponse } from "../utils/auth/userAuth";
 import { fetchUploadConfig, fetchSecurityConfig } from "../utils/sysConfig";
 import {
@@ -190,6 +192,7 @@ async function processFileUpload(context, formdata = null) {
 
     // 构建文件ID
     const fullId = await buildUniqueFileId(context, fileName, fileType);
+    if (autoImage(url, metadata.FileName, metadata.FileType)) metadata.FileName = fullId.split('/').pop();
 
     // 获得返回链接格式, default为返回/file/id, full为返回完整链接
     const returnFormat = url.searchParams.get('returnFormat') || 'default';
@@ -354,7 +357,7 @@ async function uploadFileToS3(context, fullId, metadata, returnLink) {
         return createResponse('Error: No S3 channel provided', { status: 400 });
     }
 
-    const { endpoint, pathStyle, accessKeyId, secretAccessKey, bucketName, region, cdnDomain } = s3Channel;
+    const { endpoint, pathStyle, accessKeyId, secretAccessKey, bucketName, region } = s3Channel;
 
     // 创建 S3 客户端
     const s3Client = new S3Client({
@@ -375,7 +378,7 @@ async function uploadFileToS3(context, fullId, metadata, returnLink) {
     const arrayBuffer = await file.arrayBuffer();
     const uint8Array = new Uint8Array(arrayBuffer);
 
-    const s3FileName = fullId;
+    const s3FileName = objectKey(s3Channel, fullId);
 
     try {
         // S3 上传参数
@@ -393,24 +396,13 @@ async function uploadFileToS3(context, fullId, metadata, returnLink) {
         metadata.Channel = "S3";
         metadata.ChannelName = s3Channel.name;
 
-        const s3ServerDomain = endpoint.replace(/https?:\/\//, "");
-        if (pathStyle) {
-            metadata.S3Location = `https://${s3ServerDomain}/${bucketName}/${s3FileName}`; // 采用路径风格的 URL
-        } else {
-            metadata.S3Location = `https://${bucketName}.${s3ServerDomain}/${s3FileName}`; // 采用虚拟主机风格的 URL
-        }
         metadata.S3Endpoint = endpoint;
         metadata.S3PathStyle = pathStyle;
         metadata.S3AccessKeyId = accessKeyId;
         metadata.S3SecretAccessKey = secretAccessKey;
         metadata.S3Region = region || "auto";
         metadata.S3BucketName = bucketName;
-        metadata.S3FileKey = s3FileName;
-        // 保存 CDN 文件完整路径（如果配置了 CDN 域名）
-        if (cdnDomain) {
-            // 存储完整的 CDN 文件路径，而不是仅存储域名
-            metadata.S3CdnFileUrl = `${cdnDomain.replace(/\/$/, '')}/${s3FileName}`;
-        }
+        updateObjectLinks(metadata, fullId, s3Channel);
 
         // 图像审查
         if (uploadModerate && uploadModerate.enabled) {

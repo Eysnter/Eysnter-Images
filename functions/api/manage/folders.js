@@ -1,5 +1,5 @@
-import { getDirectoryTree } from '../../utils/indexManager.js';
-import { readFolders, saveFolders } from '../../utils/folderRegistry.js';
+import { getDirectoryTree, readIndex } from '../../utils/indexManager.js';
+import { readFolders, saveFolders, readPreviews, savePreviews } from '../../utils/folderRegistry.js';
 
 export async function onRequest(context) {
     const { request, env } = context;
@@ -7,6 +7,25 @@ export async function onRequest(context) {
     if (request.method !== 'POST') return error('仅支持 POST', 405);
     if (!request.headers.get('Content-Type')?.startsWith('application/json')) return error('请求格式有误', 415);
     const data = await request.json().catch(() => null);
+    if (data?.action === 'preview') {
+        const { path, enabled } = data;
+        if (typeof path !== 'string' || !path || typeof enabled !== 'boolean' ||
+            path.split('/').some(part => !part || part === '.' || part === '..')) {
+            return error('预览设置无效', 400);
+        }
+        const slash = path.lastIndexOf('/');
+        const prefix = path.slice(0, slash + 1);
+        const [paths, previews, result] = await Promise.all([
+            readFolders(env), readPreviews(env),
+            readIndex(context, { directory: prefix, count: 0, previewFolders: [path] })
+        ]);
+        if (!result.success) return error('读取目录失败', 503);
+        if (!paths.includes(path) && !result.directories.includes(path)) return error('文件夹不存在', 404);
+        if (enabled) previews.add(path);
+        else previews.delete(path);
+        await savePreviews(env, previews);
+        return Response.json({ path, enabled, cover: enabled ? result.folderPreviews[path] : null });
+    }
     if (typeof data?.name !== 'string' || typeof data?.parent !== 'string') return error('请填写文件夹名称', 400);
     const name = data.name.trim();
     const parent = data.parent.replace(/\/$/, '');

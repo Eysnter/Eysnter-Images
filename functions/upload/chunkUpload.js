@@ -1,3 +1,4 @@
+import { objectKey } from '../utils/storage/s3Keys.js';
 /* ======= 客户端分块上传处理 ======= */
 import { createResponse, selectConsistentChannel, getUploadIp, getIPAddress, buildUniqueFileId, endUpload } from './uploadTools';
 import { TelegramAPI } from '../utils/storage/telegramAPI';
@@ -492,6 +493,8 @@ async function uploadSingleChunkToS3Multipart(context, chunkData, chunkIndex, to
         if (chunkIndex === 0) {
             finalFileId = await buildUniqueFileId(context, originalFileName, originalFileType);
 
+            const logicalId = finalFileId;
+            finalFileId = objectKey(s3Channel, logicalId);
             const createResponse = await s3Client.send(new CreateMultipartUploadCommand({
                 Bucket: bucketName,
                 Key: finalFileId,
@@ -500,6 +503,7 @@ async function uploadSingleChunkToS3Multipart(context, chunkData, chunkIndex, to
 
             const multipartInfo = {
                 uploadId: createResponse.UploadId,
+                logicalId,
                 key: finalFileId
             };
 

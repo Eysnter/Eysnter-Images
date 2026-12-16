@@ -65,6 +65,7 @@ import * as apiManageWhiteCatchAll from '../../functions/api/manage/white/[[path
 import * as davCatchAll from '../../functions/dav/[[path]].js';
 import * as fileCatchAll from '../../functions/file/[[path]].js';
 
+export { ImageSequence } from '../../functions/utils/imageSequence.js';
 
 // ==================== 自动生成的路由表 ====================
 

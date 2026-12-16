@@ -1,5 +1,5 @@
 import { remapFolder } from '../../../utils/folderRegistry.js';
-import { S3Client, CopyObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
+import { copyObject } from '../../../utils/storage/s3Keys.js';
 import { purgeCFCache, purgeRandomFileListCache, purgePublicFileListCache } from "../../../utils/purgeCache";
 import { moveFileInIndex, batchMoveFilesInIndex } from "../../../utils/indexManager.js";
 import { getDatabase } from '../../../utils/databaseAdapter.js';
@@ -137,8 +137,10 @@ async function moveFile(env, fileId, newFileId, cdnUrl, url) {
 
         // 读取图片信息
         const img = await db.getWithMetadata(fileId);
+        if (!img?.metadata || (await db.getWithMetadata(newFileId))?.metadata) return false;
 
         // 如果是R2渠道的图片，需要移动R2中对应的图片
+        let removeSource;
         if (img.metadata?.Channel === 'CloudflareR2') {
             const R2DataBase = env.img_r2;
 
@@ -152,21 +154,12 @@ async function moveFile(env, fileId, newFileId, cdnUrl, url) {
             await R2DataBase.put(newFileId, object.body);
 
             // 删除旧文件
-            await R2DataBase.delete(fileId);
+            removeSource = () => R2DataBase.delete(fileId);
         }
 
         // S3 渠道的图片，需要移动S3中对应的图片
         if (img.metadata?.Channel === 'S3') {
-            const { success, newKey, error } = await moveS3File(img, newFileId);
-            if (success) {
-                // 更新 metadata
-                img.metadata.S3FileKey = newFileId;
-
-                const s3ServerDomain = img.metadata.S3Endpoint.replace(/https?:\/\//, "");
-                img.metadata.S3Location = `https://${img.metadata.S3BucketName}.${s3ServerDomain}/${newKey}`;
-            } else {
-                // do nothing
-            }
+            removeSource = await copyObject(img.metadata, newFileId);
         }
 
         // WebDAV 渠道的图片，需要移动 WebDAV 中对应的文件
@@ -197,7 +190,13 @@ async function moveFile(env, fileId, newFileId, cdnUrl, url) {
 
         // 更新KV存储
         await db.put(newFileId, img.value, { metadata: img.metadata });
+        const favoritesKey = 'manage@gallery@hearts';
+        const favorites = JSON.parse(await db.get(favoritesKey) || '[]');
+        if (favorites.includes(fileId)) {
+            await db.put(favoritesKey, JSON.stringify(favorites.map(id => id === fileId ? newFileId : id)));
+        }
         await db.delete(fileId);
+        if (removeSource) await removeSource().catch(err => console.error('删除原对象失败', err.message));
 
         // 清除CDN缓存
         await purgeCFCache(env, cdnUrl);
@@ -215,45 +214,6 @@ async function moveFile(env, fileId, newFileId, cdnUrl, url) {
     }
 }
 
-// 移动 S3 渠道的图片
-async function moveS3File(img, newFileId) {
-    const s3Client = new S3Client({
-        region: img.metadata?.S3Region || "auto",
-        endpoint: img.metadata?.S3Endpoint,
-        credentials: {
-            accessKeyId: img.metadata?.S3AccessKeyId,
-            secretAccessKey: img.metadata?.S3SecretAccessKey
-        },
-        forcePathStyle: img.metadata?.S3PathStyle || false // 是否启用路径风格
-    });
-
-    const bucketName = img.metadata?.S3BucketName;
-    const oldKey = img.metadata?.S3FileKey;
-    const newKey = newFileId;
-
-    try {
-        // 复制文件到新位置
-        await s3Client.send(new CopyObjectCommand({
-            Bucket: bucketName,
-            CopySource: `/${bucketName}/${oldKey}`,
-            Key: newKey,
-        }));
-
-        // 复制成功后，删除旧文件
-        await s3Client.send(new DeleteObjectCommand({
-            Bucket: bucketName,
-            Key: oldKey,
-        }));
-
-        // 返回新的 S3 文件信息
-        return { success: true, newKey };
-    } catch (error) {
-        console.error("S3 Move Failed:", error);
-        return { success: false, error: error.message };
-    }
-}
-
-// 移动 WebDAV 渠道的图片
 async function moveWebDAVFile(env, img, newFileId) {
     const oldPath = img.metadata?.WebDAVFilePath;
 

@@ -1,3 +1,4 @@
+import { renameFile } from '../rename/[[path]].js';
 import { addFileToIndex } from '../../../utils/indexManager.js';
 import { getDatabase } from '../../../utils/databaseAdapter.js';
 
@@ -83,6 +84,19 @@ export async function onRequest(context) {
                 status: 404,
                 headers: { 'Content-Type': 'application/json', ...corsHeaders },
             });
+        }
+
+        if (typeof body.FileName === 'string' && (body.syncName === true || body.FileName !== fileData.metadata.FileName)) {
+            let name = body.FileName.trim();
+            if (!name || /^[.]+$|[\\/\x00-\x1f]/.test(name)) {
+                return Response.json({message: '请输入有效的文件名，不要包含路径'}, {status: 400});
+            }
+            const oldName = fileId.split('/').pop();
+            if (!name.includes('.') && oldName.includes('.')) name += oldName.slice(oldName.lastIndexOf('.'));
+            if (name !== oldName) {
+                return renameFile(context, {newFileId: fileId.slice(0, -oldName.length) + name, FileType: body.FileType});
+            }
+            body.FileName = name;
         }
 
         // 合并允许更新的字段到现有 metadata

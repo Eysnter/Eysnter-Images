@@ -1,3 +1,4 @@
+import { allocate } from '../utils/imageSequence.js';
 import { fetchSecurityConfig } from "../utils/sysConfig";
 import { purgeCFCache, purgeRandomFileListCache, purgePublicFileListCache } from "../utils/purgeCache";
 import { addFileToIndex } from "../utils/indexManager.js";
@@ -64,7 +65,7 @@ export async function getIPAddress(ip) {
 
 // 处理文件名中的特殊字符
 export function sanitizeFileName(fileName) {
-    fileName = decodeURIComponent(fileName);
+    try { fileName = decodeURIComponent(fileName); } catch { /* literal percent */ }
     fileName = fileName.split('/').pop();
 
     const unsafeCharsRe = /[\\\/:\*\?"'<>\| \(\)\[\]\{\}#%\^`~;@&=\+\$,]/g;
@@ -386,6 +387,11 @@ export async function isBlockedUploadIp(env, uploadIp) {
 }
 
 // 构建唯一文件ID
+export function autoImage(url, name, type) {
+    return (url.searchParams.get('uploadNameType') || 'default') === 'default' &&
+        (type?.startsWith('image/') || /\.(avif|bmp|gif|heic|heif|jpe?g|png|svg|tiff?|webp)$/i.test(name));
+}
+
 export async function buildUniqueFileId(context, fileName, fileType = 'application/octet-stream') {
     const { env, url } = context;
     const db = getDatabase(env);
@@ -399,6 +405,19 @@ export async function buildUniqueFileId(context, fileName, fileType = 'applicati
 
     // 处理文件名，移除特殊字符
     fileName = sanitizeFileName(fileName);
+
+    if (autoImage(url, fileName, fileType)) {
+        const stem = fileName.replace(/\.[^.]+$/, '').normalize('NFC');
+        const chinese = /\p{Script=Han}/u.test(stem) && !/[�\u0000-\u001f]|锟斤拷|烫烫烫|屯屯屯/.test(stem);
+        for (let n = 1; n <= 1000; n++) {
+            const name = chinese ? stem + (n === 1 ? '' : '_' + n) : String(await allocate(env)).padStart(5, '0');
+            const id = (normalizedFolder ? normalizedFolder + '/' : '') + name + '.' + fileExt;
+            if ((await db.getWithMetadata(id))?.metadata) continue;
+            // Reserve a duplicate Chinese name across parallel uploads and KV propagation.
+            if (!chinese || await allocate(env, 'upload-lease:' + id, Date.now() + 3600000)) return id;
+        }
+        throw new Error('文件名重复次数过多');
+    }
 
     const unique_index = Date.now() + Math.floor(Math.random() * 10000);
     let baseId = '';

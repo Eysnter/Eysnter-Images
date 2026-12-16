@@ -1,4 +1,4 @@
-import { readFolders } from './folderRegistry.js';
+import { readFolders, folderCovers } from './folderRegistry.js';
 /* 索引管理器 */
 
 /**
@@ -739,6 +739,7 @@ export async function readIndex(context, options = {}) {
 
         return {
             files: resultFiles,
+            folderPreviews: options.previewFolders && folderCovers(filteredFiles, options.previewFolders, dirPrefix),
             directories: Array.from(directories),
             totalCount: totalCount,
             directFileCount: directFileCount,
