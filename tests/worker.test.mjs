@@ -105,7 +105,7 @@ test('Default image names, collisions, editable links and favorites', async t =>
 });
 
 test('Concurrent name allocation is persistent and works across directories', async () => {
-  const {buildUniqueFileId} = await import('../functions/upload/uploadTools.js');
+  const {buildUniqueFileId} = await import('../backend/upload/uploadTools.js');
   const db = new SqliteD1(':memory:');
   db.exec(readFileSync(new URL('../database/init.sql', import.meta.url), 'utf8'));
   const next = (i,name='camera.jpg') => buildUniqueFileId({env:{img_d1:db}, url:new URL('https://test/?uploadFolder='+i)},name,'image/jpeg');
@@ -116,7 +116,7 @@ test('Concurrent name allocation is persistent and works across directories', as
 });
 
 test('Provider object prefixes, virtual-host links and CDN suffix survive rename', async () => {
-  const {updateObjectLinks} = await import('../functions/utils/storage/s3Keys.js');
+  const {updateObjectLinks} = await import('../backend/utils/storage/s3Keys.js');
   const meta={S3Endpoint:'https://cos.ap-guangzhou.myqcloud.com',S3BucketName:'sample-123'};
   updateObjectLinks(meta,'01.jpg',{storagePath:'blog/',cdnDomain:'https://cdn.example/',urlSuffix:'?imageMogr2/thumbnail/180x'});
   updateObjectLinks(meta,'海.jpg');
@@ -193,11 +193,49 @@ test('Folder covers are opt-in, admin-only, persistent and independent of home v
 });
 
 test('Choose the latest eligible direct image regardless of sort order',async () => {
-  const {folderCovers} = await import('../functions/utils/folderRegistry.js');
+  const {folderCovers} = await import('../backend/utils/folderRegistry.js');
   const files = ['a.jpg','c.jpg','b.jpg','nested/d.jpg','e.mp4','f.jpg','g.jpg'].map((name,i)=>({
     id:'p/dir/'+name,metadata:{TimeStamp:[1,3,2,4,5,6,7][i]}
   }));
   files[5].metadata.ListType='Block';
   files[6].metadata.ExpiresAt=1;
   assert.deepEqual(folderCovers(files,['p/dir','p/empty','p/dir/nested'],'p/'),{'p/dir':'p/dir/c.jpg','p/empty':null});
+});
+
+test('Missing metadata or R2 bound as img_url blocks login and gallery without touching the bucket', async () => {
+  let calls = 0;
+  const track = () => { calls++; };
+  const bucket = { get: track, put: track, delete: track, list: track, head: track };
+  for (const img_url of [undefined, bucket]) {
+    const call = fixture({ img_d1: undefined, img_url });
+    for (const [path, body] of [
+      ['/api/auth/login', { authCode: 'admin' }], ['/api/auth/sessionCheck'],
+      ['/api/public/gallery'], ['/upload', {}]
+    ]) {
+      const res = await call(path, body);
+      assert.equal(res.status, 503, path);
+      assert.equal(res.headers.has('set-cookie'), false);
+      assert.equal((await res.json()).code, 'DATABASE_BINDING_ERROR');
+    }
+  }
+  assert.equal(calls, 0);
+});
+
+test('Reconnected KV uses the saved password and resolves the session with a separate R2 binding', async () => {
+  const records = new Map([
+    ['manage@sysConfig@security', JSON.stringify({ auth: { user: { authCode: 'saved-test-code' } } })],
+    ['manage@sysConfig@gallery', JSON.stringify({ mode: 'off' })]
+  ]);
+  const kv = {
+    get: async key => records.get(key) ?? null,
+    getWithMetadata: async key => ({ value: records.get(key) ?? null, metadata: null }),
+    put: async (key, value) => records.set(key, value)
+  };
+  for (const binding of ['img_url', 'img']) {
+    const call = fixture({ img_d1: undefined, [binding]: kv, img_r2: {} });
+    assert.equal((await call('/api/auth/login', {authCode:'admin'})).status, 401);
+    assert.equal((await call('/api/auth/login', {authCode:'saved-test-code'})).status, 200);
+    assert.equal((await (await call('/api/auth/sessionCheck')).json()).valid, true);
+    assert.deepEqual(await (await call('/api/public/gallery')).json(), {files: [], totalCount: 0});
+  }
 });

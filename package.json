@@ -3,6 +3,7 @@
   "version": "2.7.3",
   "type": "module",
   "scripts": {
+    "build": "node deploy/worker/generate-routes.js && node deploy/edgeone/build.js",
     "test": "node --test tests/*.test.mjs",
     "start": "node --import ./deploy/server/register.mjs deploy/server/index.js",
     "deploy:worker": "npx wrangler deploy",
@@ -17,9 +18,10 @@
     "fast-xml-parser": "^5.3.6"
   },
   "devDependencies": {
+    "esbuild": "0.27.3",
     "wrangler": "^4.24.0"
   },
   "engines": {
-    "node": ">=24"
+    "node": ">=22.11.0"
   }
 }

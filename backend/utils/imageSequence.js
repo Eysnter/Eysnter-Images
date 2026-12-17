@@ -1,3 +1,5 @@
+import { checkDatabaseConfig } from './databaseAdapter.js';
+
 // Workers KV does not offer an atomic increment. Serialize allocations in one
 // SQLite-backed object per deployment. Node and D1 use the same SQL directly.
 export class ImageSequence {
@@ -20,7 +22,8 @@ function statement(table, lease) {
 }
 
 export async function allocate(env, key = 'image-sequence', until = 0) {
-    if (env.img_d1?.prepare && !env.img_url?.get) {
+    if (typeof env.allocateImage === 'function') return env.allocateImage(key, until);
+    if (checkDatabaseConfig(env).usingD1) {
         const db = env.img_d1;
         if (until) await db.prepare("DELETE FROM other_data WHERE key GLOB 'upload-lease:*' AND CAST(value AS INTEGER) < unixepoch()*1000").run();
         const row = await db.prepare(statement('other_data', until)).bind(key, String(until || 1)).first();

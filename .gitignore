@@ -13,3 +13,7 @@ data/
 .vscode/
 .DS_Store
 coverage/
+
+/deploy/edgeone/generated.js
+/.edgeone/
+/public/

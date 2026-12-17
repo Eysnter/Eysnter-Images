@@ -1,4 +1,4 @@
-import { objectKey, updateObjectLinks } from '../utils/storage/s3Keys.js';
+import { guardCosWrite, objectKey, updateObjectLinks } from '../utils/storage/s3Keys.js';
 import { autoImage } from './uploadTools.js';
 import { userAuthCheck, UnauthorizedResponse } from "../utils/auth/userAuth";
 import { fetchUploadConfig, fetchSecurityConfig } from "../utils/sysConfig";
@@ -390,6 +390,7 @@ async function uploadFileToS3(context, fullId, metadata, returnLink) {
         };
 
         // 执行上传
+        guardCosWrite(s3Client, s3Channel, env);
         await s3Client.send(new PutObjectCommand(putObjectParams));
 
         // 更新 metadata

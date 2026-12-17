@@ -5,17 +5,26 @@
 
 import { D1Database } from './d1Database.js';
 
+// Some existing Workers bind the gallery namespace as "img". Never let
+// that alias shadow an explicitly configured database.
+function metadataKV(env) {
+    const kv = env.img_url ?? (env.img_d1 ? undefined : env.img);
+    // R2 supports get/put/list too, but cannot read KV metadata.
+    return typeof kv?.get === 'function' && typeof kv.getWithMetadata === 'function'
+        ? kv : null;
+}
+
 /**
  * 创建数据库适配器
  * @param {Object} env - 环境变量
  * @returns {Object} 数据库适配器实例
  */
 export function createDatabaseAdapter(env) {
-    // 检查是否配置了数据库
-    if (env.img_url && typeof env.img_url.get === 'function') {
+    const { usingKV, usingD1 } = checkDatabaseConfig(env);
+    if (usingKV) {
         // 使用KV存储
-        return new KVAdapter(env.img_url);
-    } else if (env.img_d1 && typeof env.img_d1.prepare === 'function') {
+        return new KVAdapter(metadataKV(env));
+    } else if (usingD1) {
         // 使用D1数据库
         return new D1Database(env.img_d1);
     } else {
@@ -159,14 +168,14 @@ export function getDatabase(env) {
  * @returns {Object} 配置信息
  */
 export function checkDatabaseConfig(env) {
-    var hasD1 = env.img_d1 && typeof env.img_d1.prepare === 'function';
-    var hasKV = env.img_url && typeof env.img_url.get === 'function';
+    const hasD1 = typeof env.img_d1?.prepare === 'function';
+    const hasKV = !!metadataKV(env);
 
     return {
-        hasD1: hasD1,
-        hasKV: hasKV,
-        usingD1: hasD1,
-        usingKV: !hasD1 && hasKV,
+        hasD1,
+        hasKV,
+        usingD1: !hasKV && hasD1,
+        usingKV: hasKV,
         configured: hasD1 || hasKV
     };
 }

@@ -3,7 +3,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 COPY database/ ./database/
-COPY functions/ ./functions/
+COPY backend/ ./backend/
 COPY deploy/server/ ./deploy/server/
 COPY frontend-dist/ ./frontend-dist/
 COPY LICENSE ./

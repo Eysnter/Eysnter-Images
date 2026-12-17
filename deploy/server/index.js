@@ -30,7 +30,7 @@ if (typeof globalThis.caches === 'undefined') {
 }
 
 // ==================== 自引用 Fetch 拦截器 ====================
-// 解决 Docker 端口映射导致 functions 内部 fetch(url.origin + ...) 失败的问题
+// 解决 Docker 端口映射导致 backend 内部 fetch(url.origin + ...) 失败的问题
 // 不再重写请求 URL，而是拦截自引用的 fetch 调用，透明路由到内部端口
 // 这样 url.origin 保持为外部 origin，确保 Referer 匹配、返回链接、重定向等功能正常
 
@@ -71,7 +71,7 @@ globalThis.fetch = async function(input, init) {
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = resolve(__dirname, '../..');
-const FUNCTIONS_DIR = resolve(ROOT_DIR, 'functions');
+const FUNCTIONS_DIR = resolve(ROOT_DIR, 'backend');
 const DATA_DIR = resolve(ROOT_DIR, process.env.DATA_DIR || 'data');
 const port = parseInt(process.env.PORT || '8080', 10);
 
@@ -177,7 +177,7 @@ async function findMiddlewares(pathname) {
     const parts = pathname.split('/').filter(Boolean);
     const allMiddlewares = [];
 
-    // 检查根 functions 目录
+    // 检查根 backend 目录
     const rootMiddleware = join(FUNCTIONS_DIR, '_middleware.js');
     if (existsSync(rootMiddleware)) {
         const mod = await importModule(rootMiddleware);

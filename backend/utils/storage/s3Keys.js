@@ -44,3 +44,14 @@ export async function copyObject(meta, id) {
     }));
     return () => client.send(new DeleteObjectCommand({Bucket, Key}));
 }
+
+// Independent EdgeOne KV namespaces cannot reserve names across regions.
+// On COS let the storage service reject a conflicting write before replacement.
+export function guardCosWrite(client, channel, env) {
+    if (typeof env.allocateImage !== 'function' ||
+        !/^cos[.-].*\.myqcloud\.com$/i.test(new URL(channel.endpoint).hostname)) return;
+    client.middlewareStack.add(next => async args => {
+        args.request.headers['x-cos-forbid-overwrite'] = 'true';
+        return next(args);
+    }, { step: 'build', name: 'guardCosWrite' });
+}

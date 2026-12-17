@@ -1,5 +1,5 @@
 /**
- * 自动扫描 functions/ 目录，生成 deploy/worker/index.js
+ * 自动扫描 backend/ 目录，生成 deploy/worker/index.js
  * 
  * 扫描规则（与 Cloudflare Pages Functions 一致）：
  * - _middleware.js  → 中间件，按目录层级链式执行
@@ -18,12 +18,12 @@ import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, '../..');
-const FUNCTIONS_DIR = join(ROOT, 'functions');
+const FUNCTIONS_DIR = join(ROOT, 'backend');
 
 // 跳过的目录名（工具模块，不参与路由）
 const SKIP_DIRS = new Set(['utils']);
 
-// ==================== 扫描 functions 目录 ====================
+// ==================== 扫描 backend 目录 ====================
 
 const middlewares = [];  // { dirPath, importPath, varName }
 const routes = [];       // { urlPath, importPath, varName, isCatchAll, dir, middlewareVarNames }
@@ -55,7 +55,7 @@ function toVarName(filePath) {
 }
 
 /**
- * 将 functions/ 下的文件路径转为 URL 路径
+ * 将 backend/ 下的文件路径转为 URL 路径
  */
 function toUrlPath(filePath) {
     let rel = relative(FUNCTIONS_DIR, filePath)
@@ -92,7 +92,7 @@ function getMiddlewareChain(dirPath) {
     
     let currentDir = '';
     
-    // 检查 functions/ 根目录
+    // 检查 backend/ 根目录
     const rootMw = middlewares.find(m => m.dirPath === '');
     if (rootMw) chain.push(rootMw.varName);
     
@@ -203,13 +203,13 @@ const output = `/**
  * Cloudflare Workers 部署适配层（自动生成，请勿手动编辑）
  * 生成命令: node deploy/worker/generate-routes.js
  * 
- * 复用 functions/ 下的全部业务逻辑，不修改任何业务代码
+ * 复用 backend/ 下的全部业务逻辑，不修改任何业务代码
  */
 
 // ==================== 自动生成的导入 ====================
 
 ${imports}
-export { ImageSequence } from '../../functions/utils/imageSequence.js';
+export { ImageSequence } from '../../backend/utils/imageSequence.js';
 
 // ==================== 自动生成的路由表 ====================
 

@@ -61,8 +61,8 @@ async function getPublicFileList(context, url, dir, recursive) {
     const cacheKey = `${url.origin}/api/publicFileList?dir=${cacheDir}&recursive=${recursive}`;
 
     // 检查缓存中是否有记录
-    const cache = caches.default;
-    const cacheRes = await cache.match(cacheKey);
+    const cache = globalThis.caches?.default;
+    const cacheRes = await cache?.match(cacheKey);
     if (cacheRes) {
         const data = JSON.parse(await cacheRes.text());
         data.fromCache = true;
@@ -99,7 +99,7 @@ async function getPublicFileList(context, url, dir, recursive) {
     };
 
     // 缓存结果，缓存时间为24小时
-    await cache.put(cacheKey, new Response(JSON.stringify(cacheData), {
+    await cache?.put(cacheKey, new Response(JSON.stringify(cacheData), {
         headers: {
             "Content-Type": "application/json",
         }

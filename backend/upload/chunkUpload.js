@@ -1,4 +1,4 @@
-import { objectKey } from '../utils/storage/s3Keys.js';
+import { guardCosWrite, objectKey } from '../utils/storage/s3Keys.js';
 /* ======= 客户端分块上传处理 ======= */
 import { createResponse, selectConsistentChannel, getUploadIp, getIPAddress, buildUniqueFileId, endUpload } from './uploadTools';
 import { TelegramAPI } from '../utils/storage/telegramAPI';
@@ -495,6 +495,7 @@ async function uploadSingleChunkToS3Multipart(context, chunkData, chunkIndex, to
 
             const logicalId = finalFileId;
             finalFileId = objectKey(s3Channel, logicalId);
+            guardCosWrite(s3Client, s3Channel, env);
             const createResponse = await s3Client.send(new CreateMultipartUploadCommand({
                 Bucket: bucketName,
                 Key: finalFileId,

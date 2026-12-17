@@ -2,70 +2,70 @@
  * Cloudflare Workers 部署适配层（自动生成，请勿手动编辑）
  * 生成命令: node deploy/worker/generate-routes.js
  * 
- * 复用 functions/ 下的全部业务逻辑，不修改任何业务代码
+ * 复用 backend/ 下的全部业务逻辑，不修改任何业务代码
  */
 
 // ==================== 自动生成的导入 ====================
 
 // --- 中间件（自动生成） ---
-import * as mw_api from '../../functions/api/_middleware.js';
-import * as mw_api_manage from '../../functions/api/manage/_middleware.js';
-import * as mw_dav from '../../functions/dav/_middleware.js';
-import * as mw_file from '../../functions/file/_middleware.js';
-import * as mw_random from '../../functions/random/_middleware.js';
-import * as mw_upload from '../../functions/upload/_middleware.js';
+import * as mw_api from '../../backend/api/_middleware.js';
+import * as mw_api_manage from '../../backend/api/manage/_middleware.js';
+import * as mw_dav from '../../backend/dav/_middleware.js';
+import * as mw_file from '../../backend/file/_middleware.js';
+import * as mw_random from '../../backend/random/_middleware.js';
+import * as mw_upload from '../../backend/upload/_middleware.js';
 
 // --- 路由模块（自动生成） ---
-import * as apiManageBatchIndexChunk from '../../functions/api/manage/batch/index/chunk.js';
-import * as apiManageBatchIndexConfig from '../../functions/api/manage/batch/index/config.js';
-import * as apiManageBatchIndexFinalize from '../../functions/api/manage/batch/index/finalize.js';
-import * as apiManageBatchRestoreChunk from '../../functions/api/manage/batch/restore/chunk.js';
-import * as apiManageBatchList from '../../functions/api/manage/batch/list.js';
-import * as apiManageBatchSettings from '../../functions/api/manage/batch/settings.js';
-import * as apiManageCusConfigBlockip from '../../functions/api/manage/cusConfig/blockip.js';
-import * as apiManageCusConfigBlockipList from '../../functions/api/manage/cusConfig/blockipList.js';
-import * as apiManageCusConfigFiles from '../../functions/api/manage/cusConfig/files.js';
-import * as apiManageCusConfigList from '../../functions/api/manage/cusConfig/list.js';
-import * as apiManageCusConfigWhiteip from '../../functions/api/manage/cusConfig/whiteip.js';
-import * as apiManageSysConfigOthers from '../../functions/api/manage/sysConfig/others.js';
-import * as apiManageSysConfigPage from '../../functions/api/manage/sysConfig/page.js';
-import * as apiManageSysConfigSecurity from '../../functions/api/manage/sysConfig/security.js';
-import * as apiManageSysConfigUpload from '../../functions/api/manage/sysConfig/upload.js';
-import * as apiManageTagsAutocomplete from '../../functions/api/manage/tags/autocomplete.js';
-import * as apiManageTagsBatch from '../../functions/api/manage/tags/batch.js';
-import * as apiAuthAdminLogin from '../../functions/api/auth/adminLogin.js';
-import * as apiAuthLogin from '../../functions/api/auth/login.js';
-import * as apiAuthLogout from '../../functions/api/auth/logout.js';
-import * as apiAuthResetAuth from '../../functions/api/auth/resetAuth.js';
-import * as apiAuthSessionCheck from '../../functions/api/auth/sessionCheck.js';
-import * as apiBingWallpaper_index from '../../functions/api/bing/wallpaper/index.js';
-import * as apiManageApiTokens from '../../functions/api/manage/apiTokens.js';
-import * as apiManageFolders from '../../functions/api/manage/folders.js';
-import * as apiManageGallery from '../../functions/api/manage/gallery.js';
-import * as apiManageList from '../../functions/api/manage/list.js';
-import * as apiManageQuota from '../../functions/api/manage/quota.js';
-import * as apiPublicFeed from '../../functions/api/public/feed.js';
-import * as apiPublicGallery from '../../functions/api/public/gallery.js';
-import * as apiPublicList from '../../functions/api/public/list.js';
-import * as uploadHuggingfaceCommitUpload from '../../functions/upload/huggingface/commitUpload.js';
-import * as uploadHuggingfaceGetUploadUrl from '../../functions/upload/huggingface/getUploadUrl.js';
-import * as apiChannels from '../../functions/api/channels.js';
-import * as apiDirectoryTree from '../../functions/api/directoryTree.js';
-import * as apiFetchRes from '../../functions/api/fetchRes.js';
-import * as apiUserConfig from '../../functions/api/userConfig.js';
-import * as random_index from '../../functions/random/index.js';
-import * as upload_index from '../../functions/upload/index.js';
-import * as apiManageBlockCatchAll from '../../functions/api/manage/block/[[path]].js';
-import * as apiManageDeleteCatchAll from '../../functions/api/manage/delete/[[path]].js';
-import * as apiManageMetadataCatchAll from '../../functions/api/manage/metadata/[[path]].js';
-import * as apiManageMoveCatchAll from '../../functions/api/manage/move/[[path]].js';
-import * as apiManageRenameCatchAll from '../../functions/api/manage/rename/[[path]].js';
-import * as apiManageTagsCatchAll from '../../functions/api/manage/tags/[[path]].js';
-import * as apiManageWhiteCatchAll from '../../functions/api/manage/white/[[path]].js';
-import * as davCatchAll from '../../functions/dav/[[path]].js';
-import * as fileCatchAll from '../../functions/file/[[path]].js';
+import * as apiManageBatchIndexChunk from '../../backend/api/manage/batch/index/chunk.js';
+import * as apiManageBatchIndexConfig from '../../backend/api/manage/batch/index/config.js';
+import * as apiManageBatchIndexFinalize from '../../backend/api/manage/batch/index/finalize.js';
+import * as apiManageBatchRestoreChunk from '../../backend/api/manage/batch/restore/chunk.js';
+import * as apiManageBatchList from '../../backend/api/manage/batch/list.js';
+import * as apiManageBatchSettings from '../../backend/api/manage/batch/settings.js';
+import * as apiManageCusConfigBlockip from '../../backend/api/manage/cusConfig/blockip.js';
+import * as apiManageCusConfigBlockipList from '../../backend/api/manage/cusConfig/blockipList.js';
+import * as apiManageCusConfigFiles from '../../backend/api/manage/cusConfig/files.js';
+import * as apiManageCusConfigList from '../../backend/api/manage/cusConfig/list.js';
+import * as apiManageCusConfigWhiteip from '../../backend/api/manage/cusConfig/whiteip.js';
+import * as apiManageSysConfigOthers from '../../backend/api/manage/sysConfig/others.js';
+import * as apiManageSysConfigPage from '../../backend/api/manage/sysConfig/page.js';
+import * as apiManageSysConfigSecurity from '../../backend/api/manage/sysConfig/security.js';
+import * as apiManageSysConfigUpload from '../../backend/api/manage/sysConfig/upload.js';
+import * as apiManageTagsAutocomplete from '../../backend/api/manage/tags/autocomplete.js';
+import * as apiManageTagsBatch from '../../backend/api/manage/tags/batch.js';
+import * as apiAuthAdminLogin from '../../backend/api/auth/adminLogin.js';
+import * as apiAuthLogin from '../../backend/api/auth/login.js';
+import * as apiAuthLogout from '../../backend/api/auth/logout.js';
+import * as apiAuthResetAuth from '../../backend/api/auth/resetAuth.js';
+import * as apiAuthSessionCheck from '../../backend/api/auth/sessionCheck.js';
+import * as apiBingWallpaper_index from '../../backend/api/bing/wallpaper/index.js';
+import * as apiManageApiTokens from '../../backend/api/manage/apiTokens.js';
+import * as apiManageFolders from '../../backend/api/manage/folders.js';
+import * as apiManageGallery from '../../backend/api/manage/gallery.js';
+import * as apiManageList from '../../backend/api/manage/list.js';
+import * as apiManageQuota from '../../backend/api/manage/quota.js';
+import * as apiPublicFeed from '../../backend/api/public/feed.js';
+import * as apiPublicGallery from '../../backend/api/public/gallery.js';
+import * as apiPublicList from '../../backend/api/public/list.js';
+import * as uploadHuggingfaceCommitUpload from '../../backend/upload/huggingface/commitUpload.js';
+import * as uploadHuggingfaceGetUploadUrl from '../../backend/upload/huggingface/getUploadUrl.js';
+import * as apiChannels from '../../backend/api/channels.js';
+import * as apiDirectoryTree from '../../backend/api/directoryTree.js';
+import * as apiFetchRes from '../../backend/api/fetchRes.js';
+import * as apiUserConfig from '../../backend/api/userConfig.js';
+import * as random_index from '../../backend/random/index.js';
+import * as upload_index from '../../backend/upload/index.js';
+import * as apiManageBlockCatchAll from '../../backend/api/manage/block/[[path]].js';
+import * as apiManageDeleteCatchAll from '../../backend/api/manage/delete/[[path]].js';
+import * as apiManageMetadataCatchAll from '../../backend/api/manage/metadata/[[path]].js';
+import * as apiManageMoveCatchAll from '../../backend/api/manage/move/[[path]].js';
+import * as apiManageRenameCatchAll from '../../backend/api/manage/rename/[[path]].js';
+import * as apiManageTagsCatchAll from '../../backend/api/manage/tags/[[path]].js';
+import * as apiManageWhiteCatchAll from '../../backend/api/manage/white/[[path]].js';
+import * as davCatchAll from '../../backend/dav/[[path]].js';
+import * as fileCatchAll from '../../backend/file/[[path]].js';
 
-export { ImageSequence } from '../../functions/utils/imageSequence.js';
+export { ImageSequence } from '../../backend/utils/imageSequence.js';
 
 // ==================== 自动生成的路由表 ====================
 

@@ -1,17 +1,16 @@
 # Cloudflare Workers 部署配置
 # 使用方式: npx wrangler deploy
 #
-# 部署前需要配置以下 binding：
-# 1. D1 数据库 - 取消注释并填入你的 database_id
-# 2. R2 存储桶 - 取消注释并填入你的 bucket_name
-# 3. KV 命名空间 - 如果使用 KV 而非 D1，取消注释并填入 id
-# 4. 环境变量 - 在 [vars] 中配置
-#
-
+# 使用控制台中已有的 KV (img_url) 或 D1 (img_d1)，可选 R2 (img_r2)。
+# 也可在文件末尾显式声明资源，迁移时请先核实原数据库。
 name = "eysnter-images"
 main = "deploy/worker/index.js"
 compatibility_date = "2024-08-21"
 keep_vars = true
+
+# keep_vars 只保留普通变量，上传时还需保留控制台配置的数据绑定。
+[unsafe.metadata]
+keep_bindings = ["plain_text", "json", "kv_namespace", "d1", "r2_bucket"]
 
 [build]
 command = "node deploy/worker/generate-routes.js"

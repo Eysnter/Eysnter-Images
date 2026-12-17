@@ -1,6 +1,6 @@
 # Eysnter Images
 
-个人图床与摄影相册，支持图片上传、文件夹管理、收藏、首页展示范围设置和 RSS。仓库包含后端和编译后的 Vue 前端，Cloudflare Workers、Node.js 和 Docker 均可在同一域名下提供页面和 API。
+个人图床与摄影相册，支持图片上传、文件夹管理、收藏、首页展示范围设置和 RSS。仓库包含后端和编译后的 Vue 前端，腾讯云 EdgeOne Pages、Cloudflare Workers、Node.js 和 Docker 均可在同一域名下提供页面和 API。
 
 ## 本地运行
 
@@ -47,11 +47,32 @@ docker build -t eysnter-images .
 docker run -d --name eysnter-images -p 127.0.0.1:8080:8080 -v eysnter-data:/app/data -e AUTH_CODE -e BASIC_USER -e BASIC_PASS eysnter-images
 ```
 
+## 腾讯云 EdgeOne Pages / Makers
+
+在腾讯云导入 GitHub 仓库，生产分支选择 `main`，根目录选择 `./`，框架选择「其他」或「自定义」。已有项目可直接沿用。仓库的 [edgeone.json](edgeone.json) 指定 Node 22.11.0、安装命令 `npm ci --include=dev`、构建命令 `npm run build` 和输出目录 `public`。推送前请先选定以下一种数据来源。
+
+### 沿用原站的照片和账号
+
+1. 在项目的生产环境变量设置 `GALLERY_ORIGIN`，值为你自己控制的原图床 HTTPS 根地址，例如 `https://your-worker.example.com`。原地址需支持现有 API，不要指向腾讯云新站或计划切换到新站的自定义域名。登录、上传和管理请求都会转交给这个地址。
+2. 在腾讯云 KV 存储中创建专用命名空间并绑定到项目，变量名为 `img_url`，用于暂存大图分段。设置生效后重新部署，在新域名使用原来的账号登录。两个站点的浏览器会话相互独立。
+3. 这种方式由腾讯云分发网页、转发请求，旧站仍负责鉴权和持久化。不会搬迁历史数据，不能关闭旧后端。
+
+### 腾讯云独立运行
+
+1. 不设置 `GALLERY_ORIGIN`。绑定独立的 EdgeOne KV 命名空间，变量名为 `img_url`。它存储索引、设置、会话和分段。腾讯云与 Cloudflare 的同名命名空间互不相通，新库初始为空。
+2. 在腾讯云的生产环境变量中设置上传密码 `AUTH_CODE`、管理员用户名 `BASIC_USER` 和独立管理密码 `BASIC_PASS`，重新部署。首次配置缺失时接口返回 503。已有库内密码优先。
+3. 登录 `/dashboard`，在设置的上传渠道添加腾讯云 COS，填写桶名（含 APPID）、地域、SecretId 和 SecretKey，选择一个新的专用存储路径。也可以在控制台设置 `S3_ACCESS_KEY_ID`、`S3_SECRET_ACCESS_KEY`、`S3_BUCKET_NAME`、`S3_REGION` 和 `S3_ENDPOINT`（广州示例为 `https://cos.ap-guangzhou.myqcloud.com`）。密钥只在私有配置中填写。
+4. 发布测试照片后，在管理端「首页展示」选择展示范围。确认 `/api/auth/sessionCheck` 返回 JSON、`/api/public/gallery` 出现已发布图片，并测试刷新 `/dashboard` 和原图链接。仅绑定旧 COS 桶不会自动导入旧索引。
+
+构建会把编译后的网页复制到 `public/` 并生成边缘函数依赖。业务代码在 `backend/`，平台入口在 `edge-functions/`。不需要运行 SQLite、本地 HTTP 服务或 Wrangler。请保留前端上传组件中的分段逻辑。网页在腾讯云按 768 KiB 分段发送大图，其他客户端直接调用接口时仍受单次 1 MB 请求体限制。中断的临时分段会在后续上传时清理。独立模式的 KV 不具备跨地域原子递增能力，建议串行上传，遇到重名冲突请重试。COS 禁止覆盖保护取决于桶的版本控制设置。
+
+参考腾讯云的 [构建配置](https://cloud.tencent.com/document/product/1552/127389)、[边缘函数](https://cloud.tencent.com/document/product/1552/127416) 和 [KV 存储](https://cloud.tencent.com/document/product/1552/127420)。
+
 ## Cloudflare Workers
 
 Workers Builds 使用仓库根目录 `/`，构建命令留空，部署命令填 `npx wrangler deploy`。根目录的 `wrangler.toml` 会自动生成路由，打包 `deploy/worker/index.js`，并通过 `ASSETS` 提供 `frontend-dist/` 下的网页。
 
-在根目录 `wrangler.toml` 中取消对应资源的注释并填写实际值。元数据使用 KV（img_url）或 D1（img_d1）二选一。新建 D1 时先执行 database/init.sql。使用 R2 时绑定存储桶 img_r2。预打包应列出 `ASSETS` 和 `IMAGE_SEQUENCE`。两者都不代替数据库和上传渠道。
+根目录 `wrangler.toml` 通过 keep_bindings 请求保留控制台已有的 KV、D1 和 R2 绑定，也可取消对应资源的注释并填写实际值。部署后请核对实际绑定。元数据使用 KV（img_url）或 D1（img_d1）二选一。新建 D1 时先执行 database/init.sql。使用 R2 时绑定存储桶 img_r2。预打包应列出 `ASSETS` 和 `IMAGE_SEQUENCE`。两者都不代替数据库和上传渠道。
 
 公开访问前，在 Worker 的运行时密钥中设置 `AUTH_CODE`、`BASIC_USER` 和 `BASIC_PASS`，替换默认上传密码并为管理端设置独立密码。不要将密码提交到仓库。
 

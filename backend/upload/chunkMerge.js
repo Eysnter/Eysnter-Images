@@ -1,4 +1,4 @@
-import { updateObjectLinks } from '../utils/storage/s3Keys.js';
+import { guardCosWrite, updateObjectLinks } from '../utils/storage/s3Keys.js';
 import { autoImage } from './uploadTools.js';
 /* ========== 分块合并处理 ========== */
 import { createResponse, getUploadIp, getIPAddress, selectConsistentChannel, buildUniqueFileId, endUpload, sanitizeUploadFolder } from './uploadTools';
@@ -364,6 +364,7 @@ async function mergeS3ChunksInfo(context, uploadId, completedChunks, metadata) {
         }
 
         // 完成multipart upload
+        guardCosWrite(s3Client, s3Channel, env);
         await s3Client.send(new CompleteMultipartUploadCommand({
             Bucket: bucketName,
             Key: multipartInfo.key,
