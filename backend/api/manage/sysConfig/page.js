@@ -59,6 +59,21 @@ export async function getPageConfig(db, env) {
             category_en: 'Global Settings',
         },
         {
+            id: 'defaultTheme',
+            label: '默认主题',
+            label_en: 'Default theme',
+            type: 'select',
+            value: 'dark',
+            options: [
+                {value: 'dark', label: '暗色', label_en: 'Dark'},
+                {value: 'light', label: '浅色', label_en: 'Light'},
+            ],
+            tooltip: '应用于未手动选择主题的访客，个人选择优先',
+            tooltip_en: 'Visitors who choose a theme keep their own preference.',
+            category: '全局设置',
+            category_en: 'Global Settings',
+        },
+        {
             id: 'siteIcon',
             label: '网站图标',
             label_en: 'Site Icon',

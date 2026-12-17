@@ -50,6 +50,40 @@ test('Gallery pages load the compiled app without masking API or asset errors', 
   assert.equal(typeof await config.json(), 'object');
 });
 
+test('Gallery starts dark, and a saved site preference reaches visitors', async () => {
+  const call = fixture();
+  const theme = async () => (await (await call('/api/userConfig')).json()).defaultTheme;
+  assert.equal(await theme(), 'dark');
+  await call('/api/auth/login', {authCode:'admin'});
+  const page = '/api/manage/sysConfig/page';
+  const settings = await (await call(page)).json();
+  const field = settings.config.find(item => item.id === 'defaultTheme');
+  assert.deepEqual(field.options.map(entry => entry.value), ['dark','light']);
+  field.value = 'light';
+  assert.equal((await call(page, settings)).status, 200);
+  assert.equal(await theme(), 'light');
+});
+
+test('Deleting the last photo preserves its upload directory and adjacent folders', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({}));
+  const removed = [];
+  const call = fixture({img_r2:{put:async () => {}, delete:async key => removed.push(key)}});
+  await call('/api/auth/login',{authCode:'admin'});
+  for (const folder of ['风景','风景副本']) {
+    const body = new FormData();
+    body.set('file',new File(['test'],'星空.png',{type:'image/png'}));
+    const uploaded = await call('/upload?uploadChannel=cfr2&autoRetry=false&uploadFolder='+encodeURIComponent(folder),body);
+    assert.equal(uploaded.status,200);
+  }
+  const deleted = await call('/api/manage/delete/风景/星空.png?folder=false');
+  assert.equal(deleted.status,200,await deleted.text());
+  assert.deepEqual(removed,['风景/星空.png']);
+  const list = await (await call('/api/manage/list')).json();
+  assert.deepEqual(list.directories.sort(),['风景','风景副本']);
+  const gallery = await (await call('/api/manage/gallery')).json();
+  assert.deepEqual(gallery.files.map(file => file.name), ['风景副本/星空.png']);
+});
+
 test('Worker routes protect uploads and initialize a new gallery', async () => {
   const call = fixture();
   assert.equal((await call('/upload', {})).status, 401);

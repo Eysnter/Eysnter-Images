@@ -1,4 +1,4 @@
-import { remapFolder } from '../../../utils/folderRegistry.js';
+import { readFolders, saveFolders, remapFolder } from '../../../utils/folderRegistry.js';
 import { S3Client, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { purgeCFCache, purgeRandomFileListCache, purgePublicFileListCache } from "../../../utils/purgeCache";
 import { removeFileFromIndex, batchRemoveFilesFromIndex } from "../../../utils/indexManager.js";
@@ -21,13 +21,20 @@ export async function onRequest(context) {
 
     const url = new URL(request.url);
 
+    // Decode segments separately so a comma in a filename stays a comma.
+    const segments = Array.isArray(params.path) ? params.path : [params.path];
+    let key;
+    try {
+        key = segments.map(segment => decodeURIComponent(segment)).join('/');
+    } catch {
+        return Response.json({success: false, error: 'Invalid path'}, {status: 400});
+    }
     // 读取folder参数，判断是否为文件夹删除请求
     const folder = url.searchParams.get('folder');
     if (folder === 'true') {
         try {
-            params.path = decodeURIComponent(params.path);
             // 使用队列存储需要处理的文件夹
-            const source = params.path.split(',').join('/').replace(/\/$/, '');
+            const source = key.replace(/\/$/, '');
             if (!source) return new Response('Invalid folder', {status:400});
             const folderQueue = [{
                 path: source
@@ -98,12 +105,10 @@ export async function onRequest(context) {
 
     // 单个文件删除处理
     try {
-        // 解码params.path
-        params.path = decodeURIComponent(params.path);
-        const fileId = params.path.split(',').join('/');
+        const fileId = key;
         const cdnUrl = `https://${url.hostname}/file/${fileId}`;
 
-        const success = await deleteFile(env, fileId, cdnUrl, url);
+        const success = await deleteFile(env, fileId, cdnUrl, url, true);
         if (!success) {
             throw new Error('Delete file failed');
         } else {
@@ -129,7 +134,7 @@ export async function onRequest(context) {
 }
 
 // 删除单个文件的核心函数
-async function deleteFile(env, fileId, cdnUrl, url) {
+async function deleteFile(env, fileId, cdnUrl, url, keepParent = false) {
     try {
         // 读取图片信息
         const db = getDatabase(env);
@@ -139,6 +144,14 @@ async function deleteFile(env, fileId, cdnUrl, url) {
         if (!img) {
             console.warn(`File ${fileId} not found in database, skipping delete`);
             return true;
+        }
+
+        // A folder inferred from upload paths would disappear with its last file.
+        // Only persist it for file deletions, never during recursive folder removal.
+        if (keepParent && fileId.includes('/') && img.metadata) {
+            const parent = fileId.slice(0, fileId.lastIndexOf('/'));
+            const folders = await readFolders(env);
+            if (!folders.includes(parent)) await saveFolders(env, [...folders, parent]);
         }
 
         // 如果是R2渠道的图片，需要删除R2中对应的图片
