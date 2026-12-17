@@ -32,45 +32,36 @@ async function relay(request, origin) {
   return response;
 }
 
-export function createHandler(html) {
-  return async function onRequest(context) {
-    const {request, env = {}} = context;
-    const url = new URL(request.url);
-    const waitUntil = promise => context.waitUntil(promise);
-    const ASSETS = {
-      fetch: req => new URL(req.url).pathname === '/'
-        ? new Response(req.method === 'HEAD' ? null : html, {headers:{
-          'content-type':'text/html; charset=utf-8', 'cache-control':'no-cache'
-        }})
-        : new Response('Not Found',{status:404})
-    };
-    const ctx = {waitUntil};
-    if (!/^\/(?:api|upload|file|random|dav)(?:\/|$)/.test(url.pathname)) {
-      return worker.fetch(request, {ASSETS}, ctx);
+export async function handler(context) {
+  const {request, env = {}} = context;
+  const url = new URL(request.url);
+  const waitUntil = promise => context.waitUntil(promise);
+  const ctx = {waitUntil};
+  if (!/^\/(?:api|upload|file|random|dav)(?:\/|$)/.test(url.pathname)) {
+    return new Response('Not Found', {status:404});
+  }
+  const raw = typeof img_url !== 'undefined' ? img_url : env.img_url;
+  const kv = typeof raw?.list === 'function' && typeof raw?.put === 'function' ? new GalleryKV(raw) : null;
+  const origin = env.GALLERY_ORIGIN?.trim();
+  if (!origin && (!kv || !env.AUTH_CODE?.trim() || !env.BASIC_USER?.trim() || !env.BASIC_PASS?.trim())) {
+    return unavailable('请绑定 EdgeOne KV img_url 并配置 AUTH_CODE、BASIC_USER、BASIC_PASS，或设置 GALLERY_ORIGIN 沿用原站');
+  }
+  const bindings = {...env, img_url:kv, allocateImage:(key, until) => allocateNumber(kv, key, until)};
+  const dispatch = req => origin ? relay(req, origin) : worker.fetch(req, bindings, ctx);
+  try {
+    let response;
+    if (url.pathname === '/upload' && request.headers.has('x-gallery-part')) {
+      if (!kv) return unavailable('大图分段上传需要绑定 EdgeOne KV img_url');
+      response = await receivePart(request, raw, dispatch, waitUntil);
+    } else {
+      response = await dispatch(request);
     }
-    const raw = typeof img_url !== 'undefined' ? img_url : env.img_url;
-    const kv = typeof raw?.list === 'function' && typeof raw?.put === 'function' ? new GalleryKV(raw) : null;
-    const origin = env.GALLERY_ORIGIN?.trim();
-    if (!origin && (!kv || !env.AUTH_CODE?.trim() || !env.BASIC_USER?.trim() || !env.BASIC_PASS?.trim())) {
-      return unavailable('请绑定 EdgeOne KV img_url 并配置 AUTH_CODE、BASIC_USER、BASIC_PASS，或设置 GALLERY_ORIGIN 沿用原站');
-    }
-    const bindings = {...env, img_url:kv, allocateImage:(key, until) => allocateNumber(kv, key, until)};
-    const dispatch = req => origin ? relay(req, origin) : worker.fetch(req, bindings, ctx);
-    try {
-      let response;
-      if (url.pathname === '/upload' && request.headers.has('x-gallery-part')) {
-        if (!kv) return unavailable('大图分段上传需要绑定 EdgeOne KV img_url');
-        response = await receivePart(request, raw, dispatch, waitUntil);
-      } else {
-        response = await dispatch(request);
-      }
-      if (url.pathname.startsWith('/file/') && response.ok) return response;
-      const result = new Response(response.body, response);
-      result.headers.set('cache-control','private, no-store');
-      return result;
-    } catch (error) {
-      console.error('Gallery request failed:', error.name);
-      return Response.json({error:'图库请求失败，请检查数据源和函数日志'}, {status:502, headers:{'cache-control':'no-store'}});
-    }
-  };
+    if (url.pathname.startsWith('/file/') && response.ok) return response;
+    const result = new Response(response.body, response);
+    result.headers.set('cache-control','private, no-store');
+    return result;
+  } catch (error) {
+    console.error('Gallery request failed:', error.name);
+    return Response.json({error:'图库请求失败，请检查数据源和函数日志'}, {status:502, headers:{'cache-control':'no-store'}});
+  }
 }

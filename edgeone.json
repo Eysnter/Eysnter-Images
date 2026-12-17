@@ -2,5 +2,18 @@
   "installCommand": "npm ci --include=dev",
   "buildCommand": "npm run build",
   "outputDirectory": "public",
-  "nodeVersion": "22.11.0"
+  "nodeVersion": "22.11.0",
+  "rewrites": [
+    { "source": "/favorites", "destination": "/index.html" },
+    { "source": "/add", "destination": "/index.html" },
+    { "source": "/login", "destination": "/index.html" },
+    { "source": "/dashboard", "destination": "/index.html" },
+    { "source": "/customerConfig", "destination": "/index.html" },
+    { "source": "/systemConfig", "destination": "/index.html" },
+    { "source": "/adminLogin", "destination": "/index.html" },
+    { "source": "/blockimg", "destination": "/index.html" },
+    { "source": "/whiteliston", "destination": "/index.html" },
+    { "source": "/browse", "destination": "/index.html" },
+    { "source": "/browse/*", "destination": "/index.html" }
+  ]
 }

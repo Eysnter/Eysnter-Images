@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {existsSync, readFileSync} from 'node:fs';
 import { GalleryKV } from '../deploy/edgeone/kv.js';
 import '../deploy/edgeone/build.js';
-const { onRequest } = await import('../edge-functions/[[path]].js');
+const { onRequest } = await import('../edge-functions/api/[[path]].js');
 
 function namespace() {
   const store = new Map();
@@ -36,11 +37,32 @@ function client(env) {
   };
 }
 
-test('EdgeOne serves the SPA and fails closed without a database or passwords', async () => {
-  const call = client({});
-  for (const path of ['/dashboard','/add','/browse/a/b']) {
-    assert.match(await (await call(path)).text(), /edgeone-pages/);
+test('EdgeOne keeps the loader in the static shell and publishes the Vue assets', () => {
+  const html = readFileSync('public/index.html','utf8');
+  assert.match(html, /edgeone-pages/);
+  assert.doesNotMatch(html, /"\/entry\//);
+  assert.match(html, /\.entry-loader-duck\{[^}]*width:48px;height:40px/);
+  assert.match(html, /window\.__siteEntry=/);
+  assert.match(html, /gallery-startup-error/);
+  const assets = Array.from(html.matchAll(/(?:src|href)="(\/[^"]+)"/g), m => m[1]);
+  assert.ok(assets.some(path=>path.startsWith('/js/')));
+  assert.ok(assets.some(path=>path.startsWith('/css/')));
+  for (const path of assets) assert.ok(existsSync('public'+path),path);
+});
+
+test('EdgeOne only sends backend paths to functions and rewrites Vue routes', async () => {
+  assert.ok(!existsSync('edge-functions/[[path]].js'));
+  const {rewrites} = JSON.parse(readFileSync('edgeone.json','utf8'));
+  for (const route of ['/dashboard','/add','/adminLogin','/browse/*']) {
+    assert.ok(rewrites.some(rule=>rule.source===route && rule.destination==='/index.html'));
   }
+  for (const entry of ['api/[[path]]','dav/index','dav/[[path]]','file/[[path]]','random','upload/index','upload/[[path]]']) {
+    assert.equal(typeof (await import('../edge-functions/'+entry+'.js')).onRequest,'function');
+  }
+});
+
+test('EdgeOne fails closed without a database or passwords', async () => {
+  const call = client({});
   assert.equal((await call('/js/absent.js')).status,404);
   assert.equal((await call('/api/auth/login',{authCode:'admin'})).status,503);
   assert.equal((await client({img_url:namespace()})('/api/public/gallery')).status,503);
