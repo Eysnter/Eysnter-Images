@@ -1,6 +1,7 @@
 import { readFolders } from './folderRegistry.js';
 import { getDatabase } from './databaseAdapter.js';
 import { readIndex } from './indexManager.js';
+import { galleryMetadata, supportsPreviews } from './galleryPreviews.js';
 
 const settingsKey = 'manage@sysConfig@gallery';
 const heartsKey = 'manage@gallery@hearts';
@@ -14,7 +15,7 @@ export async function state(env) {
     favorites: new Set(ids ? JSON.parse(ids) : []),
   };
 }
-export async function pictures(context) {
+export async function pictures(context, admin = false) {
   const result = await readIndex(context, {
     directory: '',
     start: 0,
@@ -31,7 +32,8 @@ export async function pictures(context) {
     )
     .map(({ id, metadata: m }) => ({
       name: id,
-      metadata: { TimeStamp: m?.TimeStamp, FileSize: m?.FileSize },
+      metadata: galleryMetadata(m),
+      ...(admin && supportsPreviews(m) && !m.Preview ? { canPreview: true } : {}),
     }))
     .sort((a, b) => (Number(b.metadata.TimeStamp) || 0) - (Number(a.metadata.TimeStamp) || 0));
 }
@@ -72,7 +74,7 @@ export async function manage(context) {
   const { request, env } = context;
   const db = getDatabase(env);
   const current = await state(env);
-  const files = await pictures(context);
+  const files = await pictures(context, true);
   const dirs = [...new Set([...folders(files), ...await readFolders(env)])].sort();
   if (request.method === 'GET') {
     return reply({

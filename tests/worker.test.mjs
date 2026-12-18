@@ -12,9 +12,9 @@ function fixture(config = {}) {
   const pending = [];
   const ctx = { waitUntil(p) { pending.push(p); } };
   let cookie = '';
-  return async (path, body, method) => {
+  return async (path, body, method, extraHeaders = {}) => {
     const request = new Request('https://gallery.test' + path, {
-      headers: body instanceof FormData ? {cookie} : { cookie, 'content-type': 'application/json' },
+      headers: body instanceof FormData ? {cookie, ...extraHeaders} : { cookie, 'content-type': 'application/json' },
       method: method || (body ? 'POST' : 'GET'),
       body: body instanceof FormData ? body : body && JSON.stringify(body)
     });
@@ -82,6 +82,65 @@ test('Deleting the last photo preserves its upload directory and adjacent folder
   assert.deepEqual(list.directories.sort(),['风景','风景副本']);
   const gallery = await (await call('/api/manage/gallery')).json();
   assert.deepEqual(gallery.files.map(file => file.name), ['风景副本/星空.png']);
+});
+
+test('gallery serves bounded variants, backfills old files and deletes derivatives with the original', async () => {
+  const objects = new Map();
+  const call = fixture({img_r2: {
+    put: async (key, body) => objects.set(key, body),
+    get: async key => ({ body: objects.get(key), size: objects.get(key).size, writeHttpMetadata() {} }),
+    delete: async key => objects.delete(key)
+  }});
+  const route = '/api/manage/previews';
+  assert.equal((await call(route, new FormData())).status, 401);
+  await call('/api/auth/login', {authCode:'admin'});
+  const webp = new Uint8Array(32);
+  webp.set(Buffer.from('RIFF....WEBPVP8 '));
+  webp[26] = 240;
+  webp[28] = 120;
+  function variant() {
+    const form = new FormData();
+    form.set('preview240', new Blob([webp], {type:'image/webp'}), '240.webp');
+    form.set('previewColor', '#123456');
+    form.set('displayWidth','1200');
+    form.set('displayHeight','600');
+    return form;
+  }
+  const original = new Uint8Array(70000);
+  async function upload(form) {
+    form.set('file', new File([original], 'test.jpg', {type:'image/jpeg'}));
+    const res = await call('/upload?uploadChannel=cfr2&autoRetry=false', form);
+    assert.equal(res.status, 200);
+    return (await res.json())[0].src;
+  }
+  const path = await upload(variant());
+  assert.equal(objects.size, 2);
+  assert.equal((await (await call(path)).arrayBuffer()).byteLength, original.length);
+  const preview = await call(path+'?galleryWidth=240');
+  assert.equal(preview.headers.get('content-type'), 'image/webp');
+  assert.deepEqual(new Uint8Array(await preview.arrayBuffer()), webp);
+  assert.equal((await call(path+'?galleryWidth=241')).status, 404);
+  await call('/api/manage/gallery', { action:'publish', mode:'all' });
+  const gallery = async () => (await (await call('/api/public/gallery')).json()).files;
+  const first = (await gallery())[0].metadata;
+  assert.deepEqual(first.Preview, {widths:[240],color:'#123456'});
+  assert.equal(first.Width,1200);
+  assert.equal(first.FileSizeBytes,70000);
+  assert.equal((await call('/api/manage/delete/'+path.slice(6), null, 'DELETE')).status,200);
+  assert.equal(objects.size,0);
+  const invalid = new FormData();
+  invalid.set('preview240', new Blob(['fake'], {type:'image/webp'}));
+  const old = await upload(invalid);
+  assert.equal(objects.size,1);
+  const form = variant();
+  form.set('name',old.slice(6));
+  const post = () => call(route, form, 'POST', { 'x-gallery-preview':'1' });
+  assert.equal((await post()).status,409);
+  form.set('time', String((await gallery())[0].metadata.TimeStamp));
+  assert.equal((await post()).status,200);
+  assert.equal((await post()).status,200);
+  assert.equal(objects.size,2);
+  assert.deepEqual((await gallery())[0].metadata.Preview.widths,[240]);
 });
 
 test('Worker routes protect uploads and initialize a new gallery', async () => {

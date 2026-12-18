@@ -1,4 +1,5 @@
 import { readFolders, saveFolders, remapFolder } from '../../../utils/folderRegistry.js';
+import { removePreviews } from '../../../utils/galleryPreviews.js';
 import { S3Client, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { purgeCFCache, purgeRandomFileListCache, purgePublicFileListCache } from "../../../utils/purgeCache";
 import { removeFileFromIndex, batchRemoveFilesFromIndex } from "../../../utils/indexManager.js";
@@ -182,6 +183,7 @@ async function deleteFile(env, fileId, cdnUrl, url, keepParent = false) {
 
         // 删除数据库中的记录
         // 注意：容量统计现在由索引自动维护，删除文件后索引更新时会自动重新计算
+        await removePreviews(env, img.metadata).catch(() => console.warn('Preview cleanup failed'));
         await db.delete(fileId);
 
         // 清除CDN缓存

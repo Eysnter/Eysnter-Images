@@ -13,6 +13,7 @@ import { TelegramAPI } from "../utils/storage/telegramAPI";
 import { DiscordAPI } from "../utils/storage/discordAPI";
 import { HuggingFaceAPI } from "../utils/storage/huggingfaceAPI";
 import { WebDAVAPI } from "../utils/storage/webdavAPI";
+import { saveImage } from '../utils/galleryPreviews.js';
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getDatabase } from '../utils/databaseAdapter.js';
 
@@ -309,9 +310,7 @@ async function uploadFileToCloudflareR2(context, fullId, metadata, returnLink) {
 
     // 写入数据库
     try {
-        await db.put(fullId, "", {
-            metadata: metadata,
-        });
+        await saveImage(db, context, fullId, metadata);
     } catch (error) {
         return createResponse('Error: Failed to write to database', { status: 500 });
     }
@@ -420,7 +419,7 @@ async function uploadFileToS3(context, fullId, metadata, returnLink) {
 
         // 写入数据库
         try {
-            await db.put(fullId, "", { metadata });
+            await saveImage(db, context, fullId, metadata);
         } catch {
             return createResponse("Error: Failed to write to database", { status: 500 });
         }

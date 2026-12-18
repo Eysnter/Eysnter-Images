@@ -1,3 +1,4 @@
+import { galleryMetadata } from '../../utils/galleryPreviews.js';
 import { fetchOthersConfig } from "../../utils/sysConfig";
 import { readIndex } from '../../utils/indexManager.js';
 
@@ -87,8 +88,7 @@ async function getPublicFileList(context, url, dir, recursive) {
         id: file.id,
         metadata: {
             FileType: file.metadata?.FileType,
-            TimeStamp: file.metadata?.TimeStamp,
-            FileSize: file.metadata?.FileSize,
+            ...galleryMetadata(file.metadata),
         }
     }));
 

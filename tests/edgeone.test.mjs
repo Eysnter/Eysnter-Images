@@ -102,11 +102,18 @@ test('EdgeOne bundle signs COS uploads and reads back a multi-part photo after l
     S3_ACCESS_KEY_ID:'test-id', S3_SECRET_ACCESS_KEY:'test-secret',
     S3_BUCKET_NAME:'images-123', S3_ENDPOINT:'https://cos.ap-guangzhou.myqcloud.com', S3_REGION:'ap-guangzhou'};
   const call = client(env);
-  let saved;
+  let saved, preview;
   t.mock.method(globalThis,'fetch', async (input,init) => {
     const request = new Request(input,init);
     if (new URL(request.url).hostname !== 'images-123.cos.ap-guangzhou.myqcloud.com') return Response.json({});
     assert.match(request.headers.get('authorization')||'',/AWS4-HMAC-SHA256/);
+    if (new URL(request.url).pathname.includes('/_gallery_previews/')) {
+      if (request.method === 'PUT') {
+        preview = await request.arrayBuffer();
+        return new Response(null, {headers:{etag:'"small"'}});
+      }
+      return new Response(preview, {headers:{'Content-Type':'image/webp','Content-Length':String(preview.byteLength)}});
+    }
     if (request.method==='PUT') {
       assert.equal(request.headers.get('x-cos-forbid-overwrite'),'true');
       saved = await request.arrayBuffer();
@@ -142,4 +149,25 @@ test('EdgeOne bundle signs COS uploads and reads back a multi-part photo after l
   assert.equal((await call('/api/manage/gallery',{action:'publish',mode:'all'})).status,200);
   const gallery = await (await client(env)('/api/public/gallery')).json();
   assert.equal(gallery.files[0].name,'00001.png');
+  const variant = new Uint8Array(32);
+  variant.set(Buffer.from('RIFF....WEBPVP8 '));
+  variant[26] = 240;
+  variant[28] = 120;
+  const previews = new FormData();
+  previews.set('name',gallery.files[0].name);
+  previews.set('time',String(gallery.files[0].metadata.TimeStamp));
+  previews.set('preview240',new File([variant],'240.webp',{type:'image/webp'}));
+  const upload = new Response(previews);
+  const result = await call('/api/manage/previews',await upload.blob(),{
+    'x-gallery-preview':'1', 'content-type':upload.headers.get('content-type')
+  });
+  assert.equal(result.status,200,await result.text());
+  assert.deepEqual(new Uint8Array(preview),variant);
+  const publicFile = (await (await client(env)('/api/public/gallery')).json()).files[0];
+  assert.deepEqual(publicFile.metadata.Preview,{widths:[240]});
+  assert.ok(!JSON.stringify(publicFile).includes('test-secret'));
+  const small = await client(env)('/file/00001.png?galleryWidth=240');
+  assert.equal(small.headers.get('content-type'),'image/webp');
+  assert.deepEqual(new Uint8Array(await small.arrayBuffer()),variant);
+  assert.deepEqual(new Uint8Array(saved),image);
 });

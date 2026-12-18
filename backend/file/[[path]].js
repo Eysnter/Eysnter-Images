@@ -1,3 +1,4 @@
+import { previewKey } from '../utils/galleryPreviews.js';
 import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
 import { fetchSecurityConfig } from "../utils/sysConfig";
 import { TelegramAPI } from "../utils/storage/telegramAPI";
@@ -26,8 +27,7 @@ export async function onRequest(context) {  // Contents of context object
     // 解码文件ID
     let fileId = '';
     try {
-        params.path = decodeURIComponent(params.path);
-        fileId = params.path.split(',').join('/');
+        fileId = [params.path].flat().map(part => decodeURIComponent(part)).join('/');
     } catch (e) {
         return new Response('Error: Decode Image ID Failed', { status: 400 });
     }
@@ -69,6 +69,18 @@ export async function onRequest(context) {  // Contents of context object
     let accessRes = await returnWithCheck(context, imgRecord);
     if (accessRes.status !== 200) {
         return accessRes; // 如果不可访问，直接返回
+    }
+
+    // Resolve variants only after applying the same file access rules as the original.
+    if (url.searchParams.has('galleryWidth')) {
+        const m = imgRecord.metadata;
+        const key = previewKey(m, Number(url.searchParams.get('galleryWidth')));
+        if (!key || !['S3', 'CloudflareR2'].includes(m.Channel)) {
+            return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
+        }
+        return m.Channel === 'S3'
+            ? handleS3FileViaAPI(context, { ...m, S3FileKey: key }, 'preview.webp', 'image/webp')
+            : handleR2File(context, key, 'preview.webp', 'image/webp');
     }
 
     /* Cloudflare R2渠道 */

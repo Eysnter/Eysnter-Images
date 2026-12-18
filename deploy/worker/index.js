@@ -43,6 +43,7 @@ import * as apiManageApiTokens from '../../backend/api/manage/apiTokens.js';
 import * as apiManageFolders from '../../backend/api/manage/folders.js';
 import * as apiManageGallery from '../../backend/api/manage/gallery.js';
 import * as apiManageList from '../../backend/api/manage/list.js';
+import * as apiManagePreviews from '../../backend/api/manage/previews.js';
 import * as apiManageQuota from '../../backend/api/manage/quota.js';
 import * as apiPublicFeed from '../../backend/api/public/feed.js';
 import * as apiPublicGallery from '../../backend/api/public/gallery.js';
@@ -97,6 +98,7 @@ const routes = [
     { path: '/api/manage/folders', module: apiManageFolders, middlewares: [mw_api, mw_api_manage] },
     { path: '/api/manage/gallery', module: apiManageGallery, middlewares: [mw_api, mw_api_manage] },
     { path: '/api/manage/list', module: apiManageList, middlewares: [mw_api, mw_api_manage] },
+    { path: '/api/manage/previews', module: apiManagePreviews, middlewares: [mw_api, mw_api_manage] },
     { path: '/api/manage/quota', module: apiManageQuota, middlewares: [mw_api, mw_api_manage] },
     { path: '/api/public/feed', module: apiPublicFeed, middlewares: [mw_api] },
     { path: '/api/public/gallery', module: apiPublicGallery, middlewares: [mw_api] },
