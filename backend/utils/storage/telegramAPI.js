@@ -4,6 +4,7 @@
 export class TelegramAPI {
     constructor(botToken, proxyUrl = '') {
         this.botToken = botToken;
+        proxyUrl = proxyUrl.trim().replace(/^https:\/\//i, '').replace(/\/+$/, '');
         this.proxyUrl = proxyUrl;
         // 如果设置了代理域名，使用代理域名，否则使用官方 API
         const apiDomain = proxyUrl ? `https://${proxyUrl}` : 'https://api.telegram.org';
@@ -38,11 +39,23 @@ export class TelegramAPI {
         const response = await fetch(`${this.baseURL}/${functionName}`, {
             method: 'POST',
             headers: this.defaultHeaders,
-            body: formData
+            body: formData,
+            signal: AbortSignal.timeout(60000)
         });
         console.log('Telegram API response:', response.status, response.statusText);
         if (!response.ok) {
-            throw new Error(`Telegram API error: ${response.statusText}`);
+            const { description = '' } = await response.json().catch(() => ({}));
+            const message = ({
+                400: '请检查聊天 ID、机器人是否已加入及文件格式',
+                401: '机器人令牌无效',
+                403: '机器人没有发送权限',
+                404: '请检查代理地址和机器人令牌',
+                429: '请求过于频繁，请稍后重试'
+            })[response.status] || '请检查代理及服务状态';
+            const error = new Error('Telegram ' + response.status + ' · ' + message);
+            error.telegramMessage = error.message;
+            error.photoRejected = response.status === 400 && /PHOTO_INVALID|IMAGE_PROCESS_FAILED|file is too big|PHOTO_EXT_INVALID/i.test(description);
+            throw error;
         }
 
         // 解析响应数据

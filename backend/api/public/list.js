@@ -88,7 +88,7 @@ async function getPublicFileList(context, url, dir, recursive) {
         id: file.id,
         metadata: {
             FileType: file.metadata?.FileType,
-            ...galleryMetadata(file.metadata),
+            ...galleryMetadata(file.metadata, context.env.thumbnail),
         }
     }));
 

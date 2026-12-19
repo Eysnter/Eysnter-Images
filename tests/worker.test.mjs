@@ -332,3 +332,38 @@ test('Reconnected KV uses the saved password and resolves the session with a sep
     assert.deepEqual(await (await call('/api/public/gallery')).json(), {files: [], totalCount: 0});
   }
 });
+
+test('explicit Telegram failure never writes to R2', async () => {
+  let writes = 0;
+  const call = fixture({img_r2:{put: async () => { writes++; }}});
+  await call('/api/auth/login', {authCode:'admin'});
+  const form = new FormData();
+  form.set('file', new File(['sample'], 'photo.jpg', {type:'image/jpeg'}));
+  const res = await call('/upload?uploadChannel=telegram&autoRetry=true', form);
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /Telegram/);
+  assert.equal(writes, 0);
+});
+
+test('public gallery advertises and serves an on-demand thumbnail for an original-only upload', async () => {
+  const {thumbnail} = await import('../deploy/server/thumbnail.js');
+  const {default: sharp} = await import('sharp');
+  let file;
+  const call = fixture({thumbnail, img_r2:{
+    put: async (_, body) => {file = body;},
+    get: async () => ({ body:file, size:file.size, writeHttpMetadata() {} })
+  }});
+  await call('/api/auth/login', {authCode:'admin'});
+  const image = await sharp({create:{width:1200,height:900,channels:3,background:'blue'}}).png({compressionLevel:0}).toBuffer();
+  const form = new FormData();
+  form.set('file', new File([image], 'test.png', {type:'image/png'}));
+  const res = await call('/upload?uploadChannel=cfr2&autoRetry=false', form);
+  const path = (await res.json())[0].src;
+  await call('/api/manage/gallery', { action:'publish', mode:'all' });
+  const {files} = await (await call('/api/public/gallery')).json();
+  assert.deepEqual(files[0].metadata.Preview.widths, [240,800,1600]);
+  const preview = await call(path+'?galleryWidth=800');
+  assert.equal(preview.status, 200);
+  assert.equal(preview.headers.get('content-type'), 'image/webp');
+  assert.ok((await preview.arrayBuffer()).byteLength < image.length);
+});

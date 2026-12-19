@@ -32,7 +32,7 @@ export async function pictures(context, admin = false) {
     )
     .map(({ id, metadata: m }) => ({
       name: id,
-      metadata: galleryMetadata(m),
+      metadata: galleryMetadata(m, !admin && context.env.thumbnail),
       ...(admin && supportsPreviews(m) && !m.Preview ? { canPreview: true } : {}),
     }))
     .sort((a, b) => (Number(b.metadata.TimeStamp) || 0) - (Number(a.metadata.TimeStamp) || 0));

@@ -54,6 +54,16 @@ export async function onRequest(context) {  // Contents of context object
         return await handleCleanupRequest(context, uploadId, totalChunks);
     }
 
+    const selected = url.searchParams.get('uploadChannel') || 'telegram';
+    const name = url.searchParams.get('channelName');
+    if (!['telegram','s3','cfr2','webdav','discord','huggingface','external'].includes(selected)) {
+        return createResponse('Unknown upload channel', { status: 400 });
+    }
+    if (name && selected !== 'external' && url.searchParams.get('chunked') !== 'true' &&
+        !uploadConfig[selected]?.channels?.some(channel => channel.name === name)) {
+        return createResponse('所选渠道已不可用，请重新选择', { status: 400 });
+    }
+
     // 检查是否为初始化分块上传请求
     const initChunked = url.searchParams.get('initChunked') === 'true';
     if (initChunked) {
@@ -206,7 +216,8 @@ async function processFileUpload(context, formdata = null) {
 
     /* ====================================不同渠道上传======================================= */
     // 出错是否切换渠道自动重试，默认开启
-    const autoRetry = url.searchParams.get('autoRetry') === 'false' ? false : true;
+    // Telegram already handles rejected photos as documents. Avoid duplicate sends on timeout.
+    const autoRetry = url.searchParams.get('autoRetry') !== 'false' && !(urlParamUploadChannel === 'telegram');
 
     let err = '';
     // 上传到不同渠道
@@ -455,7 +466,7 @@ async function uploadFileToTelegram(context, fullId, metadata, fileExt, fileName
     }
     // 未指定或未找到指定渠道，使用负载均衡或第一个
     if (!tgChannel) {
-        tgChannel = tgSettings.loadBalance.enabled ? tgChannels[Math.floor(Math.random() * tgChannels.length)] : tgChannels[0];
+        tgChannel = tgSettings.loadBalance?.enabled ? tgChannels[Math.floor(Math.random() * tgChannels.length)] : tgChannels[0];
     }
     if (!tgChannel) {
         return createResponse('Error: No Telegram channel provided', { status: 400 });
@@ -463,7 +474,7 @@ async function uploadFileToTelegram(context, fullId, metadata, fileExt, fileName
 
     const tgBotToken = tgChannel.botToken;
     const tgChatId = tgChannel.chatId;
-    const tgProxyUrl = tgChannel.proxyUrl || '';
+    const tgProxyUrl = (tgChannel.proxyUrl || '').trim().replace(/^https:\/\//i, '').replace(/\/+$/, '');
     const file = formdata.get('file');
     const fileSize = file.size;
 
@@ -510,14 +521,20 @@ async function uploadFileToTelegram(context, fullId, metadata, fileExt, fileName
     }
 
     // 根据服务端压缩设置处理接口：从参数中获取serverCompress，如果为false，则使用sendDocument接口
-    if (url.searchParams.get('serverCompress') === 'false') {
+    if (url.searchParams.get('serverCompress') === 'false' || (sendFunction.type === 'photo' && fileSize >= 10 * 1024 * 1024)) {
         sendFunction = { 'url': 'sendDocument', 'type': 'document' };
     }
 
     // 上传文件到 Telegram
     let res = createResponse('upload error, check your environment params about telegram channel!', { status: 400 });
     try {
-        const response = await telegramAPI.sendFile(formdata.get('file'), tgChatId, sendFunction.url, sendFunction.type);
+        let response;
+        try {
+            response = await telegramAPI.sendFile(formdata.get('file'), tgChatId, sendFunction.url, sendFunction.type);
+        } catch (error) {
+            if (sendFunction.type !== 'photo' || !error.photoRejected) throw error;
+            response = await telegramAPI.sendFile(formdata.get('file'), tgChatId, 'sendDocument', 'document');
+        }
         const fileInfo = telegramAPI.getFileInfo(response);
         const filePath = await telegramAPI.getFilePath(fileInfo.file_id);
         const id = fileInfo.file_id;
@@ -564,8 +581,7 @@ async function uploadFileToTelegram(context, fullId, metadata, fileExt, fileName
         waitUntil(endUpload(context, fullId, metadata));
 
     } catch (error) {
-        console.log('Telegram upload error:', error.message);
-        res = createResponse('upload error, check your environment params about telegram channel!', { status: 400 });
+        res = createResponse(error.telegramMessage || 'Telegram 上传失败，请检查服务器网络及代理地址', { status: 502 });
     } finally {
         return res;
     }
@@ -943,11 +959,14 @@ async function tryRetry(err, context, uploadChannel, fullId, metadata, fileExt, 
     }
 
     // 原渠道重试成功，直接返回
-    if (retryRes && retryRes.status === 200) {
+    if (retryRes && (retryRes.status === 200 || url.searchParams.get('uploadChannel') || context.specifiedChannelName)) {
         return retryRes;
     } else if (retryRes) {
         errMessages[uploadChannel + '_retry'] = 'Error: ' + uploadChannel + ' retry - ' + await retryRes.text();
     }
+
+
+
 
     // 原渠道重试失败，切换到其他渠道
     for (let i = 0; i < channelList.length; i++) {

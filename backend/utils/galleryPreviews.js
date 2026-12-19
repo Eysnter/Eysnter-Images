@@ -12,7 +12,7 @@ export function supportsPreviews(m) {
 }
 
 // Public gallery records must never include storage credentials or internal keys.
-export function galleryMetadata(m) {
+export function galleryMetadata(m, dynamic = false) {
     const result = { TimeStamp: m?.TimeStamp, FileSize: m?.FileSize };
     for (const field of ['Width', 'Height', 'FileSizeBytes']) {
         if (Number(m?.[field]) > 0) result[field] = Number(m[field]);
@@ -22,6 +22,7 @@ export function galleryMetadata(m) {
         result.Preview = { widths: sizes.filter(w => p.widths.includes(w)) };
         if (/^#[0-9a-f]{6}$/i.test(p.color)) result.Preview.color = p.color;
     }
+    if (dynamic && !p && supportsPreviews(m)) result.Preview = { widths: [...sizes] };
     return result;
 }
 

@@ -4,6 +4,8 @@
  * 使用 SQLite 替代 D1，本地文件系统替代 R2
  */
 
+import { telegramDispatcher } from './telegramProxy.js';
+import { thumbnail } from './thumbnail.js';
 import { Hono } from 'hono';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
@@ -36,6 +38,7 @@ if (typeof globalThis.caches === 'undefined') {
 
 const selfOrigins = new Set();
 const originalFetch = globalThis.fetch;
+const telegramProxy = telegramDispatcher(process.env.TELEGRAM_HTTPS_PROXY);
 
 globalThis.fetch = async function(input, init) {
     try {
@@ -50,6 +53,9 @@ globalThis.fetch = async function(input, init) {
 
         if (urlStr) {
             const parsed = new URL(urlStr);
+            if (telegramProxy && parsed.origin === 'https://api.telegram.org') {
+                return originalFetch(input, { ...init, dispatcher: telegramProxy });
+            }
             const internalOrigin = `http://localhost:${port}`;
             // 如果目标 origin 是已知的外部自身 origin，重写为内部地址
             if (parsed.origin !== internalOrigin && selfOrigins.has(parsed.origin)) {
@@ -137,6 +143,7 @@ const r2Storage = new LocalR2Storage(join(DATA_DIR, 'r2'));
 function createEnv() {
     return {
         ...process.env,
+        thumbnail,
         ...database,
         img_r2: r2Storage,
     };

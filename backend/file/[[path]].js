@@ -1,4 +1,4 @@
-import { previewKey } from '../utils/galleryPreviews.js';
+import { previewKey, supportsPreviews } from '../utils/galleryPreviews.js';
 import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
 import { fetchSecurityConfig } from "../utils/sysConfig";
 import { TelegramAPI } from "../utils/storage/telegramAPI";
@@ -75,6 +75,13 @@ export async function onRequest(context) {  // Contents of context object
     if (url.searchParams.has('galleryWidth')) {
         const m = imgRecord.metadata;
         const key = previewKey(m, Number(url.searchParams.get('galleryWidth')));
+        const width = Number(url.searchParams.get('galleryWidth'));
+        if (typeof env.thumbnail === 'function' && !m.Preview && supportsPreviews(m) &&
+            [240, 800, 1600].includes(width) && !request.headers.has('Range')) {
+            return env.thumbnail(fileId, m, width, () => m.Channel === 'S3'
+                ? handleS3FileViaAPI(context, m, encodedFileName, fileType)
+                : handleR2File(context, fileId, encodedFileName, fileType));
+        }
         if (!key || !['S3', 'CloudflareR2'].includes(m.Channel)) {
             return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
         }
