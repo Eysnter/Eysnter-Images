@@ -32,7 +32,7 @@ async function relay(request, origin) {
   return response;
 }
 
-export async function handler(context) {
+export async function handler(context, store = null) {
   const {request, env = {}} = context;
   const url = new URL(request.url);
   const waitUntil = promise => context.waitUntil(promise);
@@ -41,18 +41,18 @@ export async function handler(context) {
     return new Response('Not Found', {status:404});
   }
   const raw = typeof img_url !== 'undefined' ? img_url : env.img_url;
-  const kv = typeof raw?.list === 'function' && typeof raw?.put === 'function' ? new GalleryKV(raw) : null;
-  const origin = env.GALLERY_ORIGIN?.trim();
+  const kv = store ?? (typeof raw?.list === 'function' && typeof raw?.put === 'function' ? new GalleryKV(raw) : null);
+  const origin = !store && env.GALLERY_ORIGIN?.trim();
   if (!origin && (!kv || !env.AUTH_CODE?.trim() || !env.BASIC_USER?.trim() || !env.BASIC_PASS?.trim())) {
-    return unavailable('请绑定 EdgeOne KV img_url 并配置 AUTH_CODE、BASIC_USER、BASIC_PASS，或设置 GALLERY_ORIGIN 沿用原站');
+    return unavailable(store ? "请配置 AUTH_CODE、BASIC_USER、BASIC_PASS" : '请绑定 EdgeOne KV img_url 并配置 AUTH_CODE、BASIC_USER、BASIC_PASS，或设置 GALLERY_ORIGIN 沿用原站');
   }
-  const bindings = {...env, img_url:kv, allocateImage:(key, until) => allocateNumber(kv, key, until)};
+  const bindings = {...env, img_url:kv, allocateImage:store ? store.allocate.bind(store) : (key, until) => allocateNumber(kv, key, until)};
   const dispatch = req => origin ? relay(req, origin) : worker.fetch(req, bindings, ctx);
   try {
     let response;
     if (url.pathname === '/upload' && request.headers.has('x-gallery-part')) {
       if (!kv) return unavailable('大图分段上传需要绑定 EdgeOne KV img_url');
-      response = await receivePart(request, raw, dispatch, waitUntil);
+      response = await receivePart(request, store?.parts ?? raw, dispatch, waitUntil);
     } else {
       response = await dispatch(request);
     }

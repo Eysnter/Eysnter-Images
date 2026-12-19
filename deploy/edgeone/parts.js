@@ -31,7 +31,7 @@ export async function receivePart(request, raw, dispatch, waitUntil) {
   const root = PREFIX + id.slice(0,13) + '_' + hash + '_';
   const created = Number(id.slice(0,13));
   if (!Number.isSafeInteger(created) || Math.abs(Date.now()-created) > LIFETIME) return reject('Expired upload');
-  if (i === 0) waitUntil(sweep(raw).catch(() => console.warn('Pending part cleanup failed')));
+  if (i === 0) waitUntil((raw.cleanupExpired ? raw.cleanupExpired() : sweep(raw)).catch(() => console.warn('Pending part cleanup failed')));
   if (i < total - 1) {
     await raw.put(root + i, data);
     return new Response(null, {status:204});

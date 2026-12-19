@@ -51,13 +51,71 @@ docker run -d --name eysnter-images -p 127.0.0.1:8080:8080 -v eysnter-data:/app/
 
 在腾讯云导入 GitHub 仓库，生产分支选择 `main`，根目录选择 `./`，框架选择「其他」或「自定义」。已有项目可直接沿用。仓库的 [edgeone.json](edgeone.json) 指定 Node 22.11.0、安装命令 `npm ci --include=dev`、构建命令 `npm run build` 和输出目录 `public`。推送前请先选定以下一种数据来源。
 
+### MySQL 独立运行（不需要开通 KV）
+
+在 MySQL 8.0.21 或更新版本中创建独立的 utf8mb4 数据库，例如 eysnter_images。为应用账号授予该库 SELECT、INSERT、UPDATE、DELETE 权限。首次建表由具备 CREATE 和 REFERENCES 的迁移账号执行，运行账号只需上述读写权限。运行环境需要 Node 22.11+。
+
+本地开发在项目根目录新建 .env.local（已忽略），请替换以下占位内容。
+
+```dotenv
+DB_TYPE=mysql
+MYSQL_HOST=127.0.0.1
+MYSQL_PORT=3306
+MYSQL_DATABASE=eysnter_images
+MYSQL_USER=czk
+MYSQL_PASSWORD=请设置数据库专用密码
+BASIC_USER=czk
+BASIC_PASS=请设置独立的管理密码
+AUTH_CODE=请设置独立的上传密码
+HOST=127.0.0.1
+PORT=3088
+```
+
+1. 安装依赖后先用迁移账号执行 `npm run mysql:migrate`，再用运行账号执行 `npm run mysql:check` 检查连接和读写权限。执行 `npm run start:local` 启动，访问 http://127.0.0.1:3088/dashboard 。已有进程环境变量优先于文件。常规 `npm start` 读取进程环境，未设置 DB_TYPE 时仍使用 SQLite。
+2. EdgeOne 在项目环境变量中配置 DB_TYPE=mysql（构建和运行时都要生效）、MYSQL_*、BASIC_USER、BASIC_PASS 和 AUTH_CODE。使用云函数可达的数据库域名，不能填开发机的回环地址。非本机连接启用 TLS 并验证证书，私有 CA 可设置 MYSQL_SSL_CA 为 PEM 内容。不要配置 GALLERY_ORIGIN。构建仍为 `npm run build`，根据 DB_TYPE 从 deploy/edgeone/routes 生成 cloud-functions 或 edge-functions。切换后必须重新构建。
+3. 登录后台，在上传设置添加 COS 等持久存储渠道。云函数不能依赖本地磁盘。当前 MySQL 版本为 2。先在独立临时库验证，再对目标库执行迁移。用 DataGrip 刷新对应架构后即可查看以下表。
+
+| 表 | 用途 |
+|---|---|
+| files、folders | 文件路径、显示名、大小、类型、上传时间、渠道、父目录和预览设置 |
+| tags、file_tags | 标签及其在文件中的顺序 |
+| favorites、settings | 站点收藏和各组设置 |
+| sessions、upload_parts、image_allocations | 登录有效期、上传分片、编号与临时锁 |
+| gallery_index、index_operations | 分块索引与增量操作 |
+| extra_records、schema_migrations | 扩展记录及数据库版本 |
+
+### DataGrip 只读示例
+
+业务字段包含从原始元数据计算的生成列，修改请走图库后台。直接编辑表会造成索引、反向导出与文件存储不一致。请勿公开含有配置、会话或存储密钥的字段与备份。
+
+```sql
+SELECT f.path, f.file_name, d.path AS folder, f.size_bytes, f.channel,
+       FROM_UNIXTIME(f.uploaded_ms/1000) AS uploaded_at
+FROM files f LEFT JOIN folders d ON d.id=f.folder_id
+ORDER BY f.uploaded_ms DESC LIMIT 30;
+
+SELECT f.path, t.name FROM files f
+JOIN file_tags ft ON ft.file_id=f.id JOIN tags t ON t.id=ft.tag_id
+ORDER BY f.id, ft.position_no;
+```
+
+### 单表升级与回退
+
+1. 停止该库所有写入方，包括旧服务和后台任务。使用 mysqldump --single-transaction --hex-blob 备份原库，在隔离库验证恢复。保留旧版程序和配置。
+2. 在项目根目录运行 `npm run mysql:migrate`。使用进程环境变量指定迁移账号，优先于 .env.local。命令以数据库锁串行执行，DDL 独立提交，数据复制、比对和版本标记在同一事务中。未完成时停止切换，排查失败原因后可对空目标表重试。版本 2 再执行只报告 ready。旧表 gallery_records 保留为切换前快照，正常运行不会再更新它。
+3. 切回运行账号，执行 `npm run mysql:check` 和 `npm run start:local`，核对旧图片、登录和发布范围。已有旧表时新程序拒绝静默初始化。请勿并行启动旧版和新版。
+4. 未产生新写入时可停服后用旧版连接保留的旧表。已有新写入时先停写，使用迁移账号执行 `npm run mysql:export`，校验通过后会输出独立 gallery_export_ 开头的表名和记录数。将该表单独备份并恢复到空的回退库，在回退库执行 `RENAME TABLE 实际导出表名 TO gallery_records`，用旧版连接回退库并验收。不要直接覆盖原表。导出数据不含对象存储里的文件本体。
+5. 集成测试仅使用隔离的本机空库，每个测试单独建库，库名匹配 eysnter_images_test_ 加小写字母或数字。分别执行 `node --test --test-force-exit tests/mysql.integration.mjs` 与 `node --test --test-force-exit tests/mysql-migration.integration.mjs`，结束后按目标 DB_TYPE 重新构建。
+
+新库不会导入原 KV、SQLite 或 COS 的记录。切换生产站前请保留原站、备份旧库并核对索引和文件。若连接失败，MySQL 模式不会自动切换到空库。
+
 ### 沿用原站的照片和账号
 
 1. 在项目的生产环境变量设置 `GALLERY_ORIGIN`，值为你自己控制的原图床 HTTPS 根地址，例如 `https://your-worker.example.com`。原地址需支持现有 API，不要指向腾讯云新站或计划切换到新站的自定义域名。登录、上传和管理请求都会转交给这个地址。
 2. 在腾讯云 KV 存储中创建专用命名空间并绑定到项目，变量名为 `img_url`，用于暂存大图分段。设置生效后重新部署，在新域名使用原来的账号登录。两个站点的浏览器会话相互独立。
 3. 这种方式由腾讯云分发网页、转发请求，旧站仍负责鉴权和持久化。不会搬迁历史数据，不能关闭旧后端。
 
-### 腾讯云独立运行
+### 腾讯云 KV 独立运行
 
 1. 不设置 `GALLERY_ORIGIN`。绑定独立的 EdgeOne KV 命名空间，变量名为 `img_url`。它存储索引、设置、会话和分段。腾讯云与 Cloudflare 的同名命名空间互不相通，新库初始为空。
 2. 在腾讯云的生产环境变量中设置上传密码 `AUTH_CODE`、管理员用户名 `BASIC_USER` 和独立管理密码 `BASIC_PASS`，重新部署。首次配置缺失时接口返回 503。已有库内密码优先。

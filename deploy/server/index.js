@@ -11,7 +11,7 @@ import { getConnInfo } from '@hono/node-server/conninfo';
 import { existsSync, readFileSync, readdirSync, statSync, mkdirSync } from 'fs';
 import { join, resolve, dirname } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
-import { SqliteD1 } from './sqliteD1.js';
+import { openStore, bindings } from '../mysql/store.js';
 import { LocalR2Storage } from './r2Storage.js';
 
 const NativeResponse = globalThis.Response;
@@ -80,39 +80,53 @@ mkdirSync(DATA_DIR, { recursive: true });
 
 // ==================== 初始化数据库 ====================
 
-const sqliteD1 = new SqliteD1(join(DATA_DIR, 'database.sqlite'));
-
-// 执行初始化 SQL
-const initSqlPath = join(ROOT_DIR, 'database', 'init.sql');
-if (existsSync(initSqlPath)) {
-    const initSql = readFileSync(initSqlPath, 'utf8');
-    try {
-        sqliteD1.exec(initSql);
-        console.log('Database initialized successfully');
-    } catch (e) {
-        console.log('Database init:', e.message);
+async function databaseBindings() {
+    const mode = process.env.DB_TYPE || 'sqlite';
+    if (mode === 'mysql') {
+        if (!['BASIC_USER','BASIC_PASS','AUTH_CODE'].every(key => process.env[key]?.trim())) {
+            throw new Error('MySQL mode requires BASIC_USER, BASIC_PASS and AUTH_CODE');
+        }
+        return bindings(await openStore(process.env));
     }
-}
+    if (mode !== 'sqlite') throw new Error('Unsupported DB_TYPE');
+    const { SqliteD1 } = await import('./sqliteD1.js');
+    const sqliteD1 = new SqliteD1(join(DATA_DIR, 'database.sqlite'));
 
-// 执行数据库迁移
-const migrationsDir = join(ROOT_DIR, 'database', 'migrations');
-if (existsSync(migrationsDir)) {
-    const migrations = readdirSync(migrationsDir).filter(f => f.endsWith('.sql')).sort();
-    for (const migration of migrations) {
+    // 执行初始化 SQL
+    const initSqlPath = join(ROOT_DIR, 'database', 'init.sql');
+    if (existsSync(initSqlPath)) {
+        const initSql = readFileSync(initSqlPath, 'utf8');
         try {
-            const sql = readFileSync(join(migrationsDir, migration), 'utf8');
-            if (migration === 'v2.2.1_add_tags_column.sql' && sqliteD1.db.prepare('PRAGMA table_info(files)').all().some(c => c.name === 'tags')) {
-                sqliteD1.exec('CREATE INDEX IF NOT EXISTS idx_files_tags ON files(tags)');
-                continue;
-            }
-            sqliteD1.exec(sql);
-            console.log(`Migration ${migration}: OK`);
+            sqliteD1.exec(initSql);
+            console.log('Database initialized successfully');
         } catch (e) {
-            // 忽略已执行的迁移（如列已存在等）
-            console.log(`Migration ${migration}: ${e.message}`);
+            console.log('Database init:', e.message);
         }
     }
+
+    // 执行数据库迁移
+    const migrationsDir = join(ROOT_DIR, 'database', 'migrations');
+    if (existsSync(migrationsDir)) {
+        const migrations = readdirSync(migrationsDir).filter(f => f.endsWith('.sql')).sort();
+        for (const migration of migrations) {
+            try {
+                const sql = readFileSync(join(migrationsDir, migration), 'utf8');
+                if (migration === 'v2.2.1_add_tags_column.sql' && sqliteD1.db.prepare('PRAGMA table_info(files)').all().some(c => c.name === 'tags')) {
+                    sqliteD1.exec('CREATE INDEX IF NOT EXISTS idx_files_tags ON files(tags)');
+                    continue;
+                }
+                sqliteD1.exec(sql);
+                console.log(`Migration ${migration}: OK`);
+            } catch (e) {
+                // 忽略已执行的迁移（如列已存在等）
+                console.log(`Migration ${migration}: ${e.message}`);
+            }
+        }
+    }
+    return { img_d1: sqliteD1 };
 }
+
+const database = await databaseBindings();
 
 // ==================== 初始化 R2 存储 ====================
 
@@ -123,7 +137,7 @@ const r2Storage = new LocalR2Storage(join(DATA_DIR, 'r2'));
 function createEnv() {
     return {
         ...process.env,
-        img_d1: sqliteD1,
+        ...database,
         img_r2: r2Storage,
     };
 }
@@ -418,5 +432,5 @@ serve({
 }, (info) => {
     console.log(`Server running at http://${process.env.HOST || '127.0.0.1'}:${info.port}`);
     console.log(`Data directory: ${DATA_DIR}`);
-    console.log(`Mode: Docker (Native Node.js)`);
+    console.log(`Database: ${process.env.DB_TYPE || 'sqlite'}`);
 });

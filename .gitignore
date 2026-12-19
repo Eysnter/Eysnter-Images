@@ -17,3 +17,6 @@ coverage/
 /deploy/edgeone/generated.js
 /.edgeone/
 /public/
+
+/cloud-functions/
+/edge-functions/
