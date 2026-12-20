@@ -1,3 +1,4 @@
+import { serveVariant } from '../utils/galleryCache.js';
 import { previewKey, supportsPreviews } from '../utils/galleryPreviews.js';
 import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
 import { fetchSecurityConfig } from "../utils/sysConfig";
@@ -78,16 +79,16 @@ export async function onRequest(context) {  // Contents of context object
         const width = Number(url.searchParams.get('galleryWidth'));
         if (typeof env.thumbnail === 'function' && !m.Preview && supportsPreviews(m) &&
             [240, 800, 1600].includes(width) && !request.headers.has('Range')) {
-            return env.thumbnail(fileId, m, width, () => m.Channel === 'S3'
+            return serveVariant(context, fileId, m, width, validated => env.thumbnail(fileId, m, width, () => m.Channel === 'S3'
                 ? handleS3FileViaAPI(context, m, encodedFileName, fileType)
-                : handleR2File(context, fileId, encodedFileName, fileType));
+                : handleR2File(context, fileId, encodedFileName, fileType), validated));
         }
         if (!key || !['S3', 'CloudflareR2'].includes(m.Channel)) {
             return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
         }
-        return m.Channel === 'S3'
+        return serveVariant(context, fileId, m, width, () => m.Channel === 'S3'
             ? handleS3FileViaAPI(context, { ...m, S3FileKey: key }, 'preview.webp', 'image/webp')
-            : handleR2File(context, key, 'preview.webp', 'image/webp');
+            : handleR2File(context, key, 'preview.webp', 'image/webp'));
     }
 
     /* Cloudflare R2渠道 */

@@ -14,7 +14,7 @@ function fixture(config = {}) {
   let cookie = '';
   return async (path, body, method, extraHeaders = {}) => {
     const request = new Request('https://gallery.test' + path, {
-      headers: body instanceof FormData ? {cookie, ...extraHeaders} : { cookie, 'content-type': 'application/json' },
+      headers: body instanceof FormData ? {cookie, ...extraHeaders} : { cookie, 'content-type': 'application/json', ...extraHeaders },
       method: method || (body ? 'POST' : 'GET'),
       body: body instanceof FormData ? body : body && JSON.stringify(body)
     });
@@ -360,7 +360,19 @@ test('public gallery advertises and serves an on-demand thumbnail for an origina
   const res = await call('/upload?uploadChannel=cfr2&autoRetry=false', form);
   const path = (await res.json())[0].src;
   await call('/api/manage/gallery', { action:'publish', mode:'all' });
-  const {files} = await (await call('/api/public/gallery')).json();
+  const manifest = await call('/api/public/gallery?cache=1');
+  const {files} = await manifest.json();
+  const etag = manifest.headers.get('etag');
+  assert.ok(etag);
+  assert.equal((await call('/api/public/gallery?cache=1', null, 'GET', {'If-None-Match':etag})).status,304);
+  const versioned = path+'?galleryWidth=800&v='+files[0].metadata.Preview.revision;
+  const cached = await call(versioned);
+  assert.equal(cached.headers.get('X-Gallery-Cache'), 'validate');
+  const headers = {'If-None-Match':cached.headers.get('etag')};
+  assert.equal((await call(versioned,null,'GET',headers)).status,304);
+  await call('/api/manage/gallery', {action:'publish',mode:'off'});
+  assert.notEqual((await call(versioned,null,'GET',headers)).status,304);
+  assert.notEqual((await call('/api/public/gallery?cache=1', null,'GET',{'If-None-Match':etag})).status,304);
   assert.deepEqual(files[0].metadata.Preview.widths, [240,800,1600]);
   const preview = await call(path+'?galleryWidth=800');
   assert.equal(preview.status, 200);

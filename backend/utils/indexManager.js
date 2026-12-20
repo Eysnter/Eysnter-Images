@@ -1935,7 +1935,8 @@ async function saveChunkedIndex(context, index) {
             chunkSize: chunkSize
         };
         
-        await db.put(INDEX_META_KEY, JSON.stringify(metadata));
+        metadata.generation = crypto.randomUUID();
+        await db.put(INDEX_META_KEY, JSON.stringify({ ...metadata, writing: true }));
         
         // 保存各个分块
         const savePromises = chunks.map((chunk, chunkId) => {
@@ -1944,7 +1945,8 @@ async function saveChunkedIndex(context, index) {
         });
         
         await Promise.all(savePromises);
-        
+        await db.put(INDEX_META_KEY, JSON.stringify(metadata));
+
         console.log(`Saved chunked index: ${chunks.length} chunks, ${files.length} total files, ${totalSizeMB.toFixed(2)} MB`);
         return true;
         

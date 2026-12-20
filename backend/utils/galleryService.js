@@ -15,7 +15,7 @@ export async function state(env) {
     favorites: new Set(ids ? JSON.parse(ids) : []),
   };
 }
-export async function pictures(context, admin = false) {
+export async function pictures(context, admin = false, versions = null) {
   const result = await readIndex(context, {
     directory: '',
     start: 0,
@@ -30,11 +30,14 @@ export async function pictures(context, admin = false) {
         /\.(jpe?g|png|gif|webp|avif|bmp|svg)$/i.test(f.id) &&
         !f.id.split('/').some((s) => s === '..' || s === '.'),
     )
-    .map(({ id, metadata: m }) => ({
-      name: id,
-      metadata: galleryMetadata(m, !admin && context.env.thumbnail),
-      ...(admin && supportsPreviews(m) && !m.Preview ? { canPreview: true } : {}),
-    }))
+    .map(({ id, metadata: m }) => {
+      versions?.set(id, m);
+      return {
+        name: id,
+        metadata: galleryMetadata(m, !admin && context.env.thumbnail),
+        ...(admin && supportsPreviews(m) && !m.Preview ? { canPreview: true } : {}),
+      };
+    })
     .sort((a, b) => (Number(b.metadata.TimeStamp) || 0) - (Number(a.metadata.TimeStamp) || 0));
 }
 export function folders(files) {

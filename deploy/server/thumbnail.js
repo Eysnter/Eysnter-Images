@@ -19,7 +19,7 @@ async function resize(load, width) {
         .rotate().resize({ width, withoutEnlargement: true }).webp({ quality: 82 }).toBuffer();
 }
 
-export async function thumbnail(id, metadata, width, load) {
+export async function thumbnail(id, metadata, width, load, validated = false) {
     const key = JSON.stringify([id, metadata.TimeStamp, metadata.FileSizeBytes, metadata.S3FileKey, width]);
     try {
         if (!cache.has(key) && !pending.has(key)) {
@@ -40,7 +40,7 @@ export async function thumbnail(id, metadata, width, load) {
         const data = cache.get(key) ?? await pending.get(key);
         if (cache.delete(key)) cache.set(key, data);
         return new Response(data, { headers: {
-            'Content-Type': 'image/webp', 'Cache-Control': 'private, max-age=600',
+            'Content-Type': 'image/webp', 'Cache-Control': validated ? 'public, no-cache' : 'private, max-age=600',
             'Content-Length': String(data.length)
         } });
     } catch {
