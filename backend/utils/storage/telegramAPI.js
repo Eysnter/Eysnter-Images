@@ -40,7 +40,15 @@ export class TelegramAPI {
             method: 'POST',
             headers: this.defaultHeaders,
             body: formData,
-            signal: AbortSignal.timeout(60000)
+            signal: AbortSignal.timeout(60000),
+            redirect: 'error',
+        }).catch(cause => {
+            const code = cause.cause?.code;
+            const reason = cause.name === 'TimeoutError' || ['ETIMEDOUT','UND_ERR_CONNECT_TIMEOUT'].includes(code)
+                ? '连接超时' : ['ENOTFOUND','EAI_AGAIN'].includes(code) ? 'DNS 解析失败' : '网络连接失败';
+            const error = new Error('Telegram ' + reason + '，请检查服务器出口或代理配置');
+            error.telegramMessage = error.message;
+            throw error;
         });
         console.log('Telegram API response:', response.status, response.statusText);
         if (!response.ok) {

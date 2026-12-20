@@ -4,7 +4,7 @@
  * 使用 SQLite 替代 D1，本地文件系统替代 R2
  */
 
-import { telegramDispatcher } from './telegramProxy.js';
+import { telegramDispatcher, telegramRoute } from './telegramProxy.js';
 import { thumbnail } from './thumbnail.js';
 import { Hono } from 'hono';
 import { serve } from '@hono/node-server';
@@ -38,9 +38,12 @@ if (typeof globalThis.caches === 'undefined') {
 
 const selfOrigins = new Set();
 const originalFetch = globalThis.fetch;
+const routeTelegram = telegramRoute(process.env);
 const telegramProxy = telegramDispatcher(process.env.TELEGRAM_HTTPS_PROXY);
 
 globalThis.fetch = async function(input, init) {
+    const relayRequest = routeTelegram(input, init);
+    if (relayRequest) return originalFetch(relayRequest);
     try {
         let urlStr;
         if (typeof input === 'string') {
