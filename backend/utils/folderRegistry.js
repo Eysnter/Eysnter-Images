@@ -1,4 +1,5 @@
 import { getDatabase } from './databaseAdapter.js';
+import { serializeMutation } from './galleryMutation.js';
 
 // Store explicit directories separately so an empty folder never becomes a file or photo.
 const key = 'manage@gallery@folders';
@@ -51,7 +52,11 @@ export function folderCovers(files, enabled, prefix) {
     return Object.fromEntries([...newest].map(([path, cover]) => [path, cover?.id ?? null]));
 }
 
-export async function remapFolder(env, source, target = '') {
+export function remapFolder(env, source, target = '') {
+    return serializeMutation(env, () => remapFolderUnlocked(env,source,target));
+}
+
+async function remapFolderUnlocked(env, source, target) {
     const matches = path => path === source || path.startsWith(source + '/');
     function remap(paths) {
         const next = paths.filter(path => !matches(path));
@@ -66,9 +71,17 @@ export async function remapFolder(env, source, target = '') {
     if (paths.some(matches)) await saveFolders(env, remap(paths));
     if ([...previews].some(matches)) await savePreviews(env, remap([...previews]));
     const config = raw && JSON.parse(raw);
-    if (config?.hiddenFolders?.some(matches)) {
-        config.hiddenFolders = remap(config.hiddenFolders);
-        await db.put(configKey, JSON.stringify(config));
+    if (config) {
+        let changed = false;
+        if (config.hiddenFolders?.some(matches)) {
+            config.hiddenFolders = remap(config.hiddenFolders);
+            changed = true;
+        }
+        if (config.mode === 'folder' && config.folder && matches(config.folder)) {
+            config.folder = target ? target + config.folder.slice(source.length) : '';
+            changed = true;
+        }
+        if (changed) await db.put(configKey, JSON.stringify(config));
     }
 }
 

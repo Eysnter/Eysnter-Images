@@ -1,4 +1,7 @@
 import { readFolders } from './folderRegistry.js';
+import { remapAlbumReferences } from './galleryAlbumRegistry.js';
+import { serializeMutation } from './galleryMutation.js';
+export { serializeMutation } from './galleryMutation.js';
 import { getDatabase } from './databaseAdapter.js';
 import { readIndex } from './indexManager.js';
 import { galleryMetadata, supportsPreviews } from './galleryPreviews.js';
@@ -17,7 +20,7 @@ export async function state(env) {
     favorites: new Set(ids ? JSON.parse(ids) : []),
   };
 }
-export async function pictures(context, admin = false, versions = null) {
+export async function pictures(context, admin = false, versions = null, pickerPreviews = false) {
   const result = await readIndex(context, {
     directory: '',
     start: 0,
@@ -38,7 +41,8 @@ export async function pictures(context, admin = false, versions = null) {
       versions?.set(id, m);
       return {
         name: id,
-        metadata: galleryMetadata(m, !admin && context.env.thumbnail),
+        metadata: {...galleryMetadata(m, (!admin || pickerPreviews) && context.env.thumbnail),
+          ...(admin && typeof m?.FileName === 'string' ? {FileName:m.FileName.slice(0,1024)} : {})},
         ...(admin && supportsPreviews(m) && !m.Preview ? { canPreview: true } : {}),
       };
     })
@@ -83,7 +87,7 @@ export function publish(files, { config, favorites }) {
   }
 }
 // A replacement at a deleted file's path cannot inherit the old selection.
-function selectionStamp(file) {
+export function selectionStamp(file) {
   const stamp = file?.metadata?.TimeStamp;
   return stamp != null && String(stamp).length && Number.isFinite(Number(stamp)) ? String(stamp) : null;
 }
@@ -99,17 +103,50 @@ export async function visibleNow(env, files, current) {
   return publicBrowse.enabled && (!dirs.length || dirs.some(x => x === '*' || !x.replace(/^\/+|\/+$/g, '')))
     ? files : [];
 }
-const mutationQueues = new WeakMap();
-async function serializeMutation(env, operation) {
-  const key = env.img_d1 || env.img_url || env.img || env;
-  const previous = mutationQueues.get(key) || Promise.resolve();
-  let release;
-  const pending = new Promise(resolve => release = resolve);
-  mutationQueues.set(key, pending);
-  await previous.catch(()=>{});
-  try { return await operation(); }
-  finally { release(); if (mutationQueues.get(key) === pending) mutationQueues.delete(key); }
+// Omitted dir means all folders; an explicit empty dir refers to root only.
+function matchesDirectory(name, dir, recursive) {
+  if (dir === null) return true;
+  const prefix = dir ? dir + '/' : '';
+  return name.startsWith(prefix) && (recursive || !name.slice(prefix.length).includes('/'));
 }
+
+function pickerPage(params, files, dirs, current, shown) {
+  const page = Number(params.get('page'));
+  const pageSize = Number(params.get('pageSize') || 50);
+  const dir = params.get('dir');
+  const recursive = params.get('recursive') === 'true';
+  const status = params.get('status') || 'all';
+  const sort = params.get('sort') || 'new';
+  if (!Number.isSafeInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100 ||
+      (dir !== null && dir !== '' && !dirs.includes(dir)) ||
+      !['all','displayed','hidden','favorite','notFavorite'].includes(status) ||
+      !['new','old','name'].includes(sort)) return null;
+  const search = (params.get('search') || '').trim().toLowerCase();
+  const formats = new Set((params.get('format') || '').toLowerCase().split(',').map(x => x.trim().replace(/^\./,'')).filter(Boolean));
+  const data = files.filter(f => matchesDirectory(f.name, dir, recursive) &&
+    (!search || f.name.toLowerCase().includes(search) || f.metadata.FileName?.toLowerCase().includes(search)) &&
+    (!formats.size || formats.has(f.name.split('.').pop().toLowerCase()) ||
+      (formats.has('jpg') || formats.has('jpeg')) && /\.jpe?g$/i.test(f.name)) &&
+    (status === 'all' || (status === 'displayed' && shown.has(f.name)) || (status === 'hidden' && !shown.has(f.name)) ||
+      (status === 'favorite' && current.favorites.has(f.name)) || (status === 'notFavorite' && !current.favorites.has(f.name))));
+  const compareName = (a,b) => a.name.localeCompare(b.name);
+  data.sort(sort === 'name' ? compareName : (a,b) => ((sort === 'old' ? 1 : -1) *
+    ((Number(a.metadata.TimeStamp)||0)-(Number(b.metadata.TimeStamp)||0))) || compareName(a,b));
+  const start = (page-1)*pageSize;
+  return { files:data.slice(start,start+pageSize),totalCount:data.length,page,pageSize,
+    allCount:files.length,displayedCount:shown.size,favoriteCount:files.filter(f=>current.favorites.has(f.name)).length };
+}
+
+export async function requireGalleryOwner(env, request) {
+  const { auth } = await fetchSecurityConfig(env);
+  const adminSet = !!auth.admin?.adminUsername?.trim() || !!auth.admin?.adminPassword?.trim();
+  const ownerSecret = adminSet ? auth.admin?.adminPassword : auth.user?.authCode;
+  if (!ownerSecret?.trim()) return reply({error:'请先配置站主密码'},403);
+  const session = await validateSession(env, request, adminSet ? 'admin' : 'user');
+  if (!session.valid) return reply({error:'请使用站主账号登录后操作'},401);
+  return null;
+}
+
 export function manage(context) {
   return context.request.method === 'POST' ? serializeMutation(context.env, () => manageUnlocked(context)) : manageUnlocked(context);
 }
@@ -117,14 +154,19 @@ async function manageUnlocked(context) {
   const { request, env } = context;
   const db = getDatabase(env);
   const current = await state(env);
-  const files = await pictures(context, true);
+  const paginated = request.method === 'GET' && new URL(request.url).searchParams.has('page');
+  const files = await pictures(context, true, null, paginated);
   const dirs = [...new Set([...folders(files), ...await readFolders(env)])].sort();
   const shown = new Set((await visibleNow(env, files, current)).map(f => f.name));
   if (request.method === 'GET') {
+    const params = new URL(request.url).searchParams;
+    const page = params.has('page') ? pickerPage(params, files, dirs, current, shown) : { files };
+    if (!page) return reply({error:'筛选或分页参数无效'},400);
     return reply({
       config: current.config,
       folders: dirs,
-      files: files.map((f) => ({ ...f, favorite: current.favorites.has(f.name), displayed: shown.has(f.name) })),
+      ...page,
+      files: page.files.map((f) => ({ ...f, favorite: current.favorites.has(f.name), displayed: shown.has(f.name) })),
     });
   }
   if (request.method !== 'POST') return reply({}, 405);
@@ -132,15 +174,9 @@ async function manageUnlocked(context) {
   let body;
   try { body = await request.json(); } catch { return reply({},400); }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return reply({},400);
-  if (body.action === 'selection' || (body.action === 'publish' && (body.mode === 'manual' || current.config.mode === 'manual'))) {
-    // Existing installations can deliberately leave the management API open;
-    // a manual visibility decision always needs a genuine configured owner session.
-    const { auth } = await fetchSecurityConfig(env);
-    const adminSet = !!auth.admin?.adminUsername?.trim() || !!auth.admin?.adminPassword?.trim();
-    const ownerSecret = adminSet ? auth.admin?.adminPassword : auth.user?.authCode;
-    if (!ownerSecret?.trim()) return reply({error:'请先配置站主密码，再使用手动选图'},403);
-    const session = await validateSession(env, request, adminSet ? 'admin' : 'user');
-    if (!session.valid) return reply({error:'请使用站主账号登录后操作'},401);
+  if (['selection','selectionFolder'].includes(body.action) || (body.action === 'publish' && (body.mode === 'manual' || current.config.mode === 'manual'))) {
+    const denied = await requireGalleryOwner(env, request);
+    if (denied) return denied;
   }
   if (body.action === 'favorite') {
     if (typeof body.favorite !== 'boolean' || !files.some((f) => f.name === body.name)) return reply({}, 400);
@@ -149,9 +185,19 @@ async function manageUnlocked(context) {
     await db.put(heartsKey, JSON.stringify([...current.favorites]));
     return reply({ favorite: body.favorite });
   }
-  if (body.action === 'selection') {
-    const names = body.names;
-    if (typeof body.selected !== 'boolean' || !Array.isArray(names) || !names.length || names.length > 500 ||
+  if (body.action === 'selection' || body.action === 'selectionFolder') {
+    const wholeFolder = body.action === 'selectionFolder';
+    if (typeof body.selected !== 'boolean') return reply({},400);
+    let names = body.names;
+    if (wholeFolder) {
+      if (typeof body.folder !== 'string' || typeof body.recursive !== 'boolean' ||
+          (body.folder !== '' && !dirs.includes(body.folder))) return reply({error:'文件夹参数无效'},400);
+      names = files.filter(f => matchesDirectory(f.name, body.folder, body.recursive) &&
+        selectionStamp(f) !== null && (!body.selected || !current.config.hiddenFolders?.some(dir => f.name.startsWith(dir + '/'))))
+        .map(f => f.name);
+      if (names.length > 5000) return reply({error:'文件夹图片超过5000张，请分批操作'},400);
+      if (!names.length) return reply({config:current.config,selected:body.selected,names:[]});
+    } else if (!Array.isArray(names) || !names.length || names.length > 500 ||
         names.some(name => typeof name !== 'string' || name.length > 1024)) return reply({}, 400);
     const available = new Map(files.map(f => [f.name, f]));
     const picked = [...new Set(names)];
@@ -168,7 +214,9 @@ async function manageUnlocked(context) {
       else { chosen.delete(name); delete config.selectedVersions[name]; }
     }
     config.selected = [...chosen];
-    await db.put(settingsKey, JSON.stringify(config));
+    const data = JSON.stringify(config);
+    if (new TextEncoder().encode(data).length > 1500000) return reply({error:'展示图片索引过大，请减少选择'},400);
+    await db.put(settingsKey, data);
     return reply({ config, selected: body.selected, names: picked });
   }
   if (body.action !== 'publish' || !['all', 'folder', 'favorites', 'manual', 'off'].includes(body.mode))
@@ -185,7 +233,10 @@ async function manageUnlocked(context) {
 
 // Preserve the selected generation through an explicit file rename or move.
 export function remapSelection(env, source, target = '') {
-  return serializeMutation(env, () => remapSelectionUnlocked(env, source, target));
+  return serializeMutation(env, async () => {
+    await remapSelectionUnlocked(env, source, target);
+    await remapAlbumReferences(env, source, target);
+  });
 }
 async function remapSelectionUnlocked(env, source, target) {
   const db = getDatabase(env);

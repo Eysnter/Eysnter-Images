@@ -39,12 +39,14 @@ import * as apiAuthLogout from '../../backend/api/auth/logout.js';
 import * as apiAuthResetAuth from '../../backend/api/auth/resetAuth.js';
 import * as apiAuthSessionCheck from '../../backend/api/auth/sessionCheck.js';
 import * as apiBingWallpaper_index from '../../backend/api/bing/wallpaper/index.js';
+import * as apiManageAlbums from '../../backend/api/manage/albums.js';
 import * as apiManageApiTokens from '../../backend/api/manage/apiTokens.js';
 import * as apiManageFolders from '../../backend/api/manage/folders.js';
 import * as apiManageGallery from '../../backend/api/manage/gallery.js';
 import * as apiManageList from '../../backend/api/manage/list.js';
 import * as apiManagePreviews from '../../backend/api/manage/previews.js';
 import * as apiManageQuota from '../../backend/api/manage/quota.js';
+import * as apiPublicAlbums from '../../backend/api/public/albums.js';
 import * as apiPublicFeed from '../../backend/api/public/feed.js';
 import * as apiPublicGallery from '../../backend/api/public/gallery.js';
 import * as apiPublicList from '../../backend/api/public/list.js';
@@ -94,12 +96,14 @@ const routes = [
     { path: '/api/auth/resetAuth', module: apiAuthResetAuth, middlewares: [mw_api] },
     { path: '/api/auth/sessionCheck', module: apiAuthSessionCheck, middlewares: [mw_api] },
     { path: '/api/bing/wallpaper', module: apiBingWallpaper_index, middlewares: [mw_api] },
+    { path: '/api/manage/albums', module: apiManageAlbums, middlewares: [mw_api, mw_api_manage] },
     { path: '/api/manage/apiTokens', module: apiManageApiTokens, middlewares: [mw_api, mw_api_manage] },
     { path: '/api/manage/folders', module: apiManageFolders, middlewares: [mw_api, mw_api_manage] },
     { path: '/api/manage/gallery', module: apiManageGallery, middlewares: [mw_api, mw_api_manage] },
     { path: '/api/manage/list', module: apiManageList, middlewares: [mw_api, mw_api_manage] },
     { path: '/api/manage/previews', module: apiManagePreviews, middlewares: [mw_api, mw_api_manage] },
     { path: '/api/manage/quota', module: apiManageQuota, middlewares: [mw_api, mw_api_manage] },
+    { path: '/api/public/albums', module: apiPublicAlbums, middlewares: [mw_api] },
     { path: '/api/public/feed', module: apiPublicFeed, middlewares: [mw_api] },
     { path: '/api/public/gallery', module: apiPublicGallery, middlewares: [mw_api] },
     { path: '/api/public/list', module: apiPublicList, middlewares: [mw_api] },
