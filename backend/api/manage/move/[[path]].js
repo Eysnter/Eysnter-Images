@@ -1,3 +1,5 @@
+import { remapSelection } from '../../../utils/galleryService.js';
+import { histogramIdentity,removeHistogram } from '../../../utils/galleryHistogram.js';
 import { remapFolder } from '../../../utils/folderRegistry.js';
 import { copyObject } from '../../../utils/storage/s3Keys.js';
 import { purgeCFCache, purgeRandomFileListCache, purgePublicFileListCache } from "../../../utils/purgeCache";
@@ -138,6 +140,7 @@ async function moveFile(env, fileId, newFileId, cdnUrl, url) {
         // 读取图片信息
         const img = await db.getWithMetadata(fileId);
         if (!img?.metadata || (await db.getWithMetadata(newFileId))?.metadata) return false;
+        const oldHistogramMetadata={...img.metadata};
 
         // 如果是R2渠道的图片，需要移动R2中对应的图片
         let removeSource;
@@ -196,6 +199,8 @@ async function moveFile(env, fileId, newFileId, cdnUrl, url) {
             await db.put(favoritesKey, JSON.stringify(favorites.map(id => id === fileId ? newFileId : id)));
         }
         await db.delete(fileId);
+        if(histogramIdentity(fileId,oldHistogramMetadata)!==histogramIdentity(newFileId,img.metadata)) await removeHistogram(db,fileId,oldHistogramMetadata);
+        await remapSelection(env, fileId, newFileId);
         if (removeSource) await removeSource().catch(err => console.error('删除原对象失败', err.message));
 
         // 清除CDN缓存

@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import { warmGalleryHistogram } from './galleryHistogram.js';
 
 // Process-local LRU. Check file permissions before every lookup, including hits.
 const cache = new Map();
@@ -19,7 +20,7 @@ async function resize(load, width) {
         .rotate().resize({ width, withoutEnlargement: true }).webp({ quality: 82 }).toBuffer();
 }
 
-export async function thumbnail(id, metadata, width, load, validated = false) {
+export async function thumbnail(id, metadata, width, load, validated = false, onHistogramReady = null) {
     const key = JSON.stringify([id, metadata.TimeStamp, metadata.FileSizeBytes, metadata.S3FileKey, width]);
     try {
         if (!cache.has(key) && !pending.has(key)) {
@@ -39,6 +40,10 @@ export async function thumbnail(id, metadata, width, load, validated = false) {
         }
         const data = cache.get(key) ?? await pending.get(key);
         if (cache.delete(key)) cache.set(key, data);
+        if(validated||typeof onHistogramReady==='function'){
+            const task=warmGalleryHistogram(id,metadata,data);
+            if(task&&typeof onHistogramReady==='function')onHistogramReady(task);
+        }
         return new Response(data, { headers: {
             'Content-Type': 'image/webp', 'Cache-Control': validated ? 'public, no-cache' : 'private, max-age=600',
             'Content-Length': String(data.length)

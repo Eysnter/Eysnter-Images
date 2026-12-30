@@ -1,6 +1,7 @@
 import { galleryMetadata } from '../../utils/galleryPreviews.js';
 import { fetchOthersConfig } from "../../utils/sysConfig";
 import { readIndex } from '../../utils/indexManager.js';
+import { state, publish } from '../../utils/galleryService.js';
 
 // CORS 跨域响应头
 const corsHeaders = {
@@ -56,14 +57,14 @@ function isAllowedDirectory(dir, allowedDirs) {
  * @param {boolean} recursive - 是否递归
  * @returns {Promise<Object>} 文件列表和目录列表，包含 fromCache 字段
  */
-async function getPublicFileList(context, url, dir, recursive) {
+async function getPublicFileList(context, url, dir, recursive, bypassCache = false) {
     // 构建缓存键（目录格式去掉末尾的/，与清除缓存时的格式一致）
     const cacheDir = dir.replace(/\/$/, '');
     const cacheKey = `${url.origin}/api/publicFileList?dir=${cacheDir}&recursive=${recursive}`;
 
     // 检查缓存中是否有记录
     const cache = globalThis.caches?.default;
-    const cacheRes = await cache?.match(cacheKey);
+    const cacheRes = bypassCache ? null : await cache?.match(cacheKey);
     if (cacheRes) {
         const data = JSON.parse(await cacheRes.text());
         data.fromCache = true;
@@ -99,7 +100,7 @@ async function getPublicFileList(context, url, dir, recursive) {
     };
 
     // 缓存结果，缓存时间为24小时
-    await cache?.put(cacheKey, new Response(JSON.stringify(cacheData), {
+    if (!bypassCache) await cache?.put(cacheKey, new Response(JSON.stringify(cacheData), {
         headers: {
             "Content-Type": "application/json",
         }
@@ -152,7 +153,7 @@ export async function onRequest(context) {
         let dir = url.searchParams.get('dir') || '';
         let search = url.searchParams.get('search') || '';
         if (search) {
-            search = decodeURIComponent(search).trim().toLowerCase();
+            search = search.trim().toLowerCase();
         }
 
         // 获取高级搜索参数
@@ -183,13 +184,13 @@ export async function onRequest(context) {
         const start = parseInt(url.searchParams.get('start'), 10) || 0;
         const count = parseInt(url.searchParams.get('count'), 10) || 50;
 
-        // 获取文件列表（带缓存）
-        const cachedData = await getPublicFileList(context, url, dir, recursive);
-
-        // 过滤子目录，只返回允许的目录
-        const filteredDirectories = cachedData.directories.filter(subDir => {
-            return isAllowedDirectory(subDir, allowedDirs);
-        });
+        // Manual publication is authoritative per file version. Read the current
+        // index, not a public directory cache that may predate a replacement;
+        // include descendants to decide which child directories may be discovered.
+        const current = await state(env);
+        const manual = current.config.mode === 'manual';
+        const cachedData = await getPublicFileList(context, url, dir, manual || recursive, manual);
+        let filteredDirectories = cachedData.directories.filter(subDir => isAllowedDirectory(subDir, allowedDirs));
 
         // 文件类型过滤辅助函数
         const imageExts = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'avif'];
@@ -202,6 +203,17 @@ export async function onRequest(context) {
         const isAudioFile = (name) => audioExts.includes(getFileExt(name));
 
         let filteredFiles = cachedData.files;
+        let exposedAllowedDirs = allowedDirs;
+        if (manual) {
+            const image = file => isImageFile(file.id) || /^image\//i.test(file.metadata?.FileType || '');
+            const selected = new Set(publish(filteredFiles.filter(image).map(file => ({name:file.id, metadata:file.metadata})),current).map(file => file.name));
+            const discoverable = filteredFiles.filter(file => !image(file) || selected.has(file.id));
+            const contains = directory => discoverable.some(file => file.id.startsWith(directory.replace(/\/+$/, '') + '/'));
+            filteredDirectories = filteredDirectories.filter(contains);
+            // Do not reveal a configured directory name that only contains hidden images.
+            exposedAllowedDirs = allowedDirs.filter(directory => directory === '*' || contains(directory.replace(/^\/+/, '')));
+            filteredFiles = recursive ? discoverable : discoverable.filter(file => file.id.startsWith(dir) && !file.id.slice(dir.length).includes('/'));
+        }
 
         // 搜索过滤
         if (search) {
@@ -238,9 +250,9 @@ export async function onRequest(context) {
         return new Response(JSON.stringify({
             files: safeFiles,
             directories: filteredDirectories,
-            totalCount: (search || fileType) ? filteredTotalCount : cachedData.totalCount,
+            totalCount: filteredTotalCount,
             returnedCount: safeFiles.length,
-            allowedDirs: allowedDirs, // 返回允许的目录列表供前端使用
+            allowedDirs: exposedAllowedDirs, // manual mode does not disclose hidden-only directories
             fromCache: cachedData.fromCache,
         }), {
             headers: { 'Content-Type': 'application/json', ...corsHeaders }

@@ -36,10 +36,12 @@ export async function onRequest(context) {
     const after = await snapshot(env, await state(env));
     if (version !== after || (url.searchParams.has('snapshot') && url.searchParams.get('snapshot') !== after))
       return reply({}, 409);
-    if (!tag) return reply({files, totalCount:all.length});
     await Promise.all(files.map(async ({name, metadata}) => {
-      if (metadata.Preview) metadata.Preview.revision = await revision(name, records.get(name));
+      const token = await revision(name, records.get(name));
+      metadata.GalleryRevision = token;
+      if (metadata.Preview) metadata.Preview.revision = token;
     }));
+    if (!tag) return reply({files, totalCount:all.length});
     return Response.json({ files, totalCount: all.length, version }, { headers: tag });
   }
   const files = current.config.mode === 'off' ? [] : publish(await pictures(context), current);

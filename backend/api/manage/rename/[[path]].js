@@ -1,3 +1,5 @@
+import { remapSelection } from '../../../utils/galleryService.js';
+import { histogramIdentity,removeHistogram } from '../../../utils/galleryHistogram.js';
 import { copyObject } from '../../../utils/storage/s3Keys.js';
 import { purgeCFCache, purgeRandomFileListCache, purgePublicFileListCache } from "../../../utils/purgeCache";
 import { moveFileInIndex } from "../../../utils/indexManager.js";
@@ -181,6 +183,8 @@ export async function renameFile(context, changes) {
             await db.put(favoritesKey, JSON.stringify(favorites.map(id => id === fileId ? newFileId : id)));
         }
         await db.delete(fileId);
+        if(histogramIdentity(fileId,fileData.metadata)!==histogramIdentity(newFileId,metadata)) await removeHistogram(db,fileId,fileData.metadata);
+        await remapSelection(env, fileId, newFileId);
         if (removeSource) waitUntil(removeSource().catch(err => console.error('删除原对象失败', err.message)));
 
         // 清除 CDN 缓存

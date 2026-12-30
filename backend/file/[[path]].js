@@ -1,4 +1,6 @@
-import { serveVariant } from '../utils/galleryCache.js';
+import { serveVariant, revision } from '../utils/galleryCache.js';
+import { state, visibleNow } from '../utils/galleryService.js';
+import { supportsHistogram, histogramIdentity, readHistogram, saveHistogram, removeHistogram } from '../utils/galleryHistogram.js';
 import { previewKey, supportsPreviews } from '../utils/galleryPreviews.js';
 import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
 import { fetchSecurityConfig } from "../utils/sysConfig";
@@ -72,6 +74,73 @@ export async function onRequest(context) {  // Contents of context object
         return accessRes; // 如果不可访问，直接返回
     }
 
+    // Explicit viewer-originated public gallery downloads are version bound.
+    // Direct share URLs without this opt-in retain their existing meaning.
+    if (url.searchParams.has('galleryOriginal')) {
+        const fail=status=>new Response(null,{status,headers:{'Cache-Control':FILE_CACHE_CONTROL.NO_STORE}});
+        if(request.method!=='GET') return fail(405);
+        if(context.fileAccess.isAdminPreview||url.searchParams.get('galleryOriginal')!=='1'||url.searchParams.has('galleryWidth')||url.searchParams.has('galleryStats')) return fail(400);
+        const m=imgRecord.metadata;
+        if(fileId.startsWith('manage@')||!/\.(jpe?g|png|gif|webp|avif|bmp|svg)$/i.test(fileId)||fileId.split('/').some(s=>s==='.'||s==='..'||!s)) return fail(404);
+        if(!(await visibleNow(env,[{name:fileId,metadata:m}],await state(env))).length) return fail(404);
+        if(url.searchParams.get('v')!==await revision(fileId,m)) return fail(409);
+        context.fileAccess.cacheControl=FILE_CACHE_CONTROL.NO_STORE;
+    }
+
+    // Persist only after the source/version still matches. Background callbacks do
+    // not delay the displayed thumbnail and never update live file metadata/index.
+    const persistGalleryHistogram=async(m,histogram)=>{
+        if(!histogram)return;
+        try{
+            const fresh=(await db.getWithMetadata(fileId))?.metadata;
+            if(fresh&&histogramIdentity(fileId,fresh)===histogramIdentity(fileId,m)&&!await readHistogram(db,fileId,m)) {
+                    if(await saveHistogram(db,fileId,m,histogram)){
+                        const after=(await db.getWithMetadata(fileId))?.metadata;
+                        if(!after||histogramIdentity(fileId,after)!==histogramIdentity(fileId,m)) await removeHistogram(db,fileId,m);
+                    }
+                }
+        }catch{/* cached process-local result remains usable */}
+    };
+    const backgroundHistogram=(m,task)=>{const persist=task.then(h=>persistGalleryHistogram(m,h));if(waitUntil)waitUntil(persist);else void persist;};
+
+    // Histogram is a gallery derivative, not an ordinary sharing-link feature.
+    if (url.searchParams.has('galleryStats')) {
+        const unavailable=(status)=>Response.json({status:'unavailable'},{status,headers:{'Cache-Control':'private, no-store'}});
+        if (request.method!=='GET'||request.headers.has('Range')) return unavailable(405);
+        const m=imgRecord.metadata;
+        if(fileId.startsWith('manage@') || !/\.(jpe?g|png|gif|webp|avif)$/i.test(fileId) || fileId.split('/').some(s=>s==='.'||s==='..'||!s)) return unavailable(404);
+        if(context.fileAccess.isAdminPreview) {
+            if(!context.fileAccess.adminAuthResult.authorized) return unavailable(403);
+        } else {
+            const current=await state(env);
+            if(!(await visibleNow(env,[{name:fileId,metadata:m}],current)).length) return unavailable(404);
+        }
+        const v=await revision(fileId,m);
+        if(url.searchParams.has('v')&&url.searchParams.get('v')!==v) return unavailable(409);
+        if(!supportsHistogram(m)) return unavailable(404);
+        const ready=(histogram)=>Response.json({status:'ready',histogram:{...histogram,revision:v}},{headers:{'Cache-Control':'private, no-store'}});
+        const stored=await readHistogram(db,fileId,m);
+        if(stored) return ready(stored);
+        if(typeof env.galleryHistogram!=='function') return unavailable(404);
+        const loadOriginal=()=>m.Channel==='S3'?handleS3FileViaAPI(context,m,encodedFileName,fileType):handleR2File(context,fileId,encodedFileName,fileType);
+        const smallest=[240,800,1600].find(w=>previewKey(m,w));
+        const key=smallest&&previewKey(m,smallest);
+        const load=key?()=>m.Channel==='S3'
+            ?handleS3FileViaAPI(context,{...m,S3FileKey:key},'preview.webp','image/webp')
+            :handleR2File(context,key,'preview.webp','image/webp')
+            :typeof env.thumbnail==='function'?()=>env.thumbnail(fileId,m,240,loadOriginal,false):loadOriginal;
+        const result=env.galleryHistogram(fileId,m,load);
+        if(result.status==='ready'){
+            backgroundHistogram(m,Promise.resolve(result.histogram));
+            return ready(result.histogram);
+        }
+        if(result.status==='pending'){
+            backgroundHistogram(m,result.task);
+            return Response.json({status:'pending'},{status:202,headers:{'Cache-Control':'private, no-store','Retry-After':'1'}});
+        }
+        return unavailable(503);
+    }
+
     // Resolve variants only after applying the same file access rules as the original.
     if (url.searchParams.has('galleryWidth')) {
         const m = imgRecord.metadata;
@@ -81,7 +150,9 @@ export async function onRequest(context) {  // Contents of context object
             [240, 800, 1600].includes(width) && !request.headers.has('Range')) {
             return serveVariant(context, fileId, m, width, validated => env.thumbnail(fileId, m, width, () => m.Channel === 'S3'
                 ? handleS3FileViaAPI(context, m, encodedFileName, fileType)
-                : handleR2File(context, fileId, encodedFileName, fileType), validated));
+                : handleR2File(context, fileId, encodedFileName, fileType), validated,
+                (validated||context.fileAccess.isAdminPreview&&context.fileAccess.adminAuthResult.authorized)
+                    ? task=>backgroundHistogram(m,task):null));
         }
         if (!key || !['S3', 'CloudflareR2'].includes(m.Channel)) {
             return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
@@ -123,7 +194,12 @@ export async function onRequest(context) {  // Contents of context object
     /* 外链渠道 */
     if (imgRecord.metadata?.Channel === 'External') {
         // 直接重定向到外链
-        return Response.redirect(imgRecord.metadata?.ExternalLink, 302);
+        const redirect=Response.redirect(imgRecord.metadata?.ExternalLink,302);
+        if(url.searchParams.has('galleryOriginal')) {
+            const headers=new Headers(redirect.headers);headers.set('Cache-Control',FILE_CACHE_CONTROL.NO_STORE);
+            return new Response(null,{status:302,headers});
+        }
+        return redirect;
     }
 
     /* Telegram及Telegraph渠道 */

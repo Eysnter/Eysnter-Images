@@ -47,14 +47,16 @@ function UnauthorizedException(reason) {
  * @param {string} pathname - 请求路径
  * @returns {string} 需要的权限类型
  */
-function extractRequiredPermission(pathname) {
-  const pathParts = pathname.toLowerCase().split('/');
+function extractRequiredPermission(url) {
+  const pathParts = url.pathname.toLowerCase().split('/');
 
   if (pathParts.includes('delete')) {
     return 'delete';
   }
 
   if (pathParts.includes('list')) {
+    // Index-changing actions share the historical list URL but are not list permission.
+    if (['rebuild','merge-operations','delete-operations'].includes(url.searchParams.get('action'))) return 'manage';
     return 'list';
   }
 
@@ -79,8 +81,8 @@ async function authentication(context) {
     });
   }
 
-  const pathname = new URL(context.request.url).pathname;
-  const requiredPermission = extractRequiredPermission(pathname);
+  const url = new URL(context.request.url);
+  const requiredPermission = extractRequiredPermission(url);
 
   const result = await authenticate({
     env: context.env,

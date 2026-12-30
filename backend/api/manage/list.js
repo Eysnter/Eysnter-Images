@@ -8,7 +8,7 @@ import { getDatabase } from '../../utils/databaseAdapter.js';
 // CORS 跨域响应头
 const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Max-Age': '86400',
 };
@@ -34,9 +34,15 @@ export async function onRequest(context) {
     let fileType = url.searchParams.get('fileType') || '';
     let channelName = url.searchParams.get('channelName') || '';
 
-    // 处理搜索关键字
+    // Keep existing GET index-action compatibility until all recursive callers migrate together.
+    const mutationAction = ['rebuild','merge-operations','delete-operations'].includes(action);
+    if (request.method !== 'GET' && !(mutationAction && request.method === 'POST')) {
+        return Response.json({error:'Method not allowed'}, {status:405, headers:{Allow:mutationAction?'GET, POST, OPTIONS':'GET, OPTIONS',...corsHeaders}});
+    }
+
+    // 处理搜索关键字 (URLSearchParams 已完成解码)
     if (search) {
-        search = decodeURIComponent(search).trim();
+        search = search.trim();
     }
 
     // 处理标签参数

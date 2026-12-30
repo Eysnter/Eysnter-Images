@@ -2,6 +2,8 @@ import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client
 import { objectKey } from './storage/s3Keys.js';
 import { getImageDimensions } from '../upload/uploadTools.js';
 import { authenticate, AUTH_SCOPE } from './auth/authCore.js';
+import { getDatabase } from './databaseAdapter.js';
+import { histogramKey, saveHistogram, HISTOGRAM_VERSION } from './galleryHistogram.js';
 
 const sizes = [240, 800, 1600];
 const maxBytes = 768 * 1024;
@@ -23,6 +25,7 @@ export function galleryMetadata(m, dynamic = false) {
         if (/^#[0-9a-f]{6}$/i.test(p.color)) result.Preview.color = p.color;
     }
     if (dynamic && !p && supportsPreviews(m)) result.Preview = { widths: [...sizes] };
+    if (m?.Histogram?.version===HISTOGRAM_VERSION && m.Histogram.previewId===m.Preview?.id) result.Histogram={version:HISTOGRAM_VERSION,available:true};
     return result;
 }
 
@@ -44,6 +47,7 @@ function clientFor(m) {
 
 export async function removePreviews(env, m) {
     if (!m?.Preview) return;
+    if(m.Histogram?.previewId===m.Preview.id) {try {await getDatabase(env).delete(await histogramKey('',m))}catch {}}
     const client = clientFor(m);
     await Promise.all(sizes.map(async width => {
         const Key = previewKey(m, width);
@@ -93,6 +97,15 @@ export async function generatePreviews(env, m, form) {
             } else {
                 await env.img_r2.put(Key, file, { httpMetadata: { contentType: 'image/webp' } });
             }
+        }
+        // The smallest already validated preview is bounded; no original read and no
+        // histogram payload is added to the file metadata or gallery list.
+        if(typeof env.galleryAnalyze==='function') {
+            try {
+                const smallest=form.get('preview'+Math.min(...widths));
+                const result=await env.galleryAnalyze(new Uint8Array(await smallest.arrayBuffer()));
+                if(await saveHistogram(getDatabase(env),'',updated,result)) updated.Histogram={version:HISTOGRAM_VERSION,previewId:Preview.id};
+            } catch { /* Optional statistics never block the original upload. */ }
         }
         return updated;
     } catch (error) {

@@ -6,6 +6,7 @@
 
 import { telegramDispatcher, telegramRoute } from './telegramProxy.js';
 import { thumbnail } from './thumbnail.js';
+import { galleryHistogram, analyzeGalleryPreview } from './galleryHistogram.js';
 import { Hono } from 'hono';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
@@ -146,7 +147,7 @@ const r2Storage = new LocalR2Storage(join(DATA_DIR, 'r2'));
 function createEnv() {
     return {
         ...process.env,
-        thumbnail,
+        thumbnail, galleryHistogram, galleryAnalyze: analyzeGalleryPreview,
         ...database,
         img_r2: r2Storage,
     };
